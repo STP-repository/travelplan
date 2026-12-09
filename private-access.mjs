@@ -8,7 +8,7 @@ const isLoopback=value=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(value);
 export function makePrivateAccess(env=process.env,clock=Date.now,secret=randomBytes(32)) {
   const value=env.PRIVATE_ACCESS_PASSWORD;
   if(!value)return null;
-  if(value.length<16 || value.length>200) throw new Error('PRIVATE_ACCESS_PASSWORD must have 16–200 characters');
+  if(value.length<4 || value.length>200) throw new Error('PRIVATE_ACCESS_PASSWORD must have 4–200 characters');
   const password=digest(value);
   let tries=0,nextReset=0;
   const sign=payload=>createHmac('sha256',secret).update(payload).digest();
