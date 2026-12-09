@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트래블플랜</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><a href="/" class="brand">트래블플랜</a><div class="header-controls"><button id="private-logout" type="button" data-text="privateLogout" hidden></button><button id="language" type="button">English</button></div></header>
+<main>
+  <section class="intro"><h1 data-text="title"></h1><p data-text="intro"></p></section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <details id="account-panel" hidden>
+    <summary data-text="myTrips"></summary>
+    <p id="account-email"></p>
+    <div id="my-trips"></div>
+    <a id="account-logout" href="/cdn-cgi/access/logout" data-text="accountLogout"></a>
+  </details>
+  <div class="layout">
+    <section class="panel" id="editor">
+      <h2 data-text="editor"></h2>
+      <form id="trip">
+        <label><span data-text="destination"></span><input name="destination" required maxlength="240"></label>
+        <button id="search-destination" type="button" data-text="searchDestination"></button>
+        <p id="destination-status" role="status" hidden></p>
+        <ul id="destination-results" hidden></ul>
+        <div class="dates">
+          <label><span data-text="start"></span><input name="start" type="date" required></label>
+          <label><span data-text="end"></span><input name="end" type="date" required></label>
+        </div>
+        <details id="trip-details">
+          <summary data-text="tripDetailsTitle"></summary>
+          <div class="suggest-fields">
+            <label><span data-text="tripOrigin"></span><input id="trip-origin" maxlength="100"></label>
+            <label><span data-text="tripAccommodation"></span>
+              <select id="trip-accommodation">
+                <option value="" data-text="tripAccomAny"></option>
+                <option value="hotel" data-text="tripAccomHotel"></option>
+                <option value="hostel" data-text="tripAccomHostel"></option>
+                <option value="airbnb" data-text="tripAccomAirbnb"></option>
+                <option value="resort" data-text="tripAccomResort"></option>
+                <option value="camping" data-text="tripAccomCamping"></option>
+                <option value="pension" data-text="tripAccomPension"></option>
+                <option value="guesthouse" data-text="tripAccomGuesthouse"></option>
+              </select>
+            </label>
+            <div class="dates">
+              <label><span data-text="tripDepartureTime"></span><input id="trip-departure-time" type="time"></label>
+              <label><span data-text="tripReturnTime"></span><input id="trip-return-time" type="time"></label>
+            </div>
+            <label><span data-text="tripMaxTravel"></span><input id="trip-max-travel" type="number" min="0.5" max="24" step="0.5"></label>
+            <label><span data-text="tripMustVisit"></span><textarea id="trip-must-visit" maxlength="1200"></textarea></label>
+            <label><span data-text="tripExclude"></span><textarea id="trip-exclude" maxlength="1200"></textarea></label>
+          </div>
+        </details>
+        <details id="trip-style">
+          <summary data-text="tripStyleTitle"></summary>
+          <div class="suggest-fields">
+            <fieldset id="style-styles-fs" class="style-group">
+              <legend data-text="styleCategoryLabel"></legend>
+              <div class="style-chips" id="style-styles-chips"></div>
+            </fieldset>
+            <fieldset id="style-types-fs" class="style-group">
+              <legend data-text="styleTypeLabel"></legend>
+              <div class="style-chips" id="style-types-chips"></div>
+            </fieldset>
+            <fieldset id="style-transport-fs" class="style-group">
+              <legend data-text="styleTransportLabel"></legend>
+              <div class="style-chips" id="style-transport-chips"></div>
+            </fieldset>
+            <fieldset id="style-prefs-fs" class="style-group">
+              <legend data-text="stylePrefLabel"></legend>
+              <div class="style-chips" id="style-prefs-chips"></div>
+            </fieldset>
+          </div>
+        </details>
+        <details id="recommendation">
+          <summary data-text="recommendTitle"></summary>
+          <div class="suggest-fields">
+            <label><span data-text="recommendMode"></span><select id="recommend-mode"><option value="auto" data-text="recommendAuto"></option><option value="custom" data-text="recommendCustom"></option></select></label>
+            <label><span data-text="recommendScope"></span><select id="recommend-scope"><option value="global" data-text="recommendGlobal"></option><option value="korea" data-text="recommendKorea"></option><option value="overseas" data-text="recommendOverseas"></option></select></label>
+            <label><span data-text="recommendOrigin"></span><input id="recommend-origin" maxlength="100"></label>
+            <label id="recommend-preference-label" hidden><span data-text="recommendPreference"></span><textarea id="recommend-preference" maxlength="1200"></textarea></label>
+            <div class="actions"><button id="recommend-submit" data-text="recommendSubmit" type="button"></button><button id="recommend-next" data-text="recommendNext" type="button" hidden></button><button id="recommend-cancel" data-text="recommendCancel" type="button" hidden></button></div>
+            <div id="recommend-status" aria-live="polite"></div><div id="recommend-results"></div>
+          </div>
+        </details>
+        <details id="day-draft">
+          <summary data-text="draftTitle"></summary>
+          <div class="suggest-fields">
+            <label><span data-text="draftDate"></span><input id="draft-date" type="date"></label>
+            <div class="dates">
+              <label><span data-text="draftFirst"></span><input id="draft-first" type="time"></label>
+              <label><span data-text="draftLast"></span><input id="draft-last" type="time"></label>
+            </div>
+            <label><span data-text="draftMode"></span><select id="draft-mode"><option value="" data-text="draftChooseMode"></option><option value="WALK" data-text="walk"></option><option value="DRIVE" data-text="drive"></option><option value="BICYCLE" data-text="cycle"></option><option value="TRANSIT" data-text="transit"></option></select></label>
+            <label><span data-text="draftMaximum"></span><input id="draft-maximum" type="number" min="1" max="5"></label>
+            <label><span data-text="draftPreferences"></span><textarea id="draft-preferences" maxlength="1200"></textarea></label>
+            <div class="actions">
+              <button id="draft-generate" type="button" data-text="draftGenerate"></button><button id="draft-cancel" type="button" data-text="recommendCancel" hidden></button>
+              <button id="draft-apply" type="button" data-text="draftApply" hidden></button>
+            </div>
+            <div id="draft-status" aria-live="polite"></div><div id="draft-preview"></div>
+          </div>
+        </details>
+        <details id="multi-day">
+          <summary data-text="multiTitle"></summary>
+          <div id="multi-controls" class="suggest-fields">
+            <div id="multi-dates" class="multi-dates" aria-label="Travel dates"></div>
+            <div id="multi-slot-table"></div>
+            <div class="actions">
+              <button id="multi-select-all" type="button" data-text="multiSelectAll"></button>
+              <button id="multi-deselect-all" type="button" data-text="multiDeselectAll"></button>
+              <button id="multi-prev" type="button" data-text="multiPrev"></button><button id="multi-next" type="button" data-text="multiNext"></button>
+            </div>
+            <div id="multi-day-editor"></div>
+            <div class="actions">
+              <button id="multi-generate" type="button" data-text="multiGenerate"></button>
+              <button id="multi-cancel" type="button" data-text="recommendCancel" hidden></button>
+              <button id="multi-apply" type="button" data-text="multiApply" hidden></button>
+            </div>
+            <div id="multi-status" aria-live="polite"></div>
+            <div id="multi-results"></div>
+          </div>
+        </details>
+        <details id="budget-settings">
+          <summary data-text="budgetSetup"></summary>
+          <div class="suggest-fields">
+            <label><span data-text="budgetCurrency"></span><input id="budget-currency" type="text" maxlength="3" pattern="[A-Za-z]{3}" placeholder="KRW"></label>
+            <label><span data-text="budgetPeople"></span><input id="budget-people" type="number" min="1" max="999"></label>
+            <label><span data-text="budgetCeiling"></span><input id="budget-ceiling" type="text" inputmode="decimal" maxlength="13"></label>
+          </div>
+        </details>
+        <div id="entries"></div>
+        <div class="actions"><button id="add" type="button" data-text="add"></button><button class="primary" data-text="save"></button></div>
+      </form>
+    </section>
+    <section class="panel" id="schedule">
+      <div class="heading"><h2 data-text="schedule"></h2><button id="print" data-text="print" hidden></button></div>
+      <button id="copy-shared-trip" type="button" data-text="importShared" hidden></button>
+      <div id="timeline"></div>
+      <section id="weather-history" class="print-omit" hidden>
+        <h3 data-text="swapHistory"></h3>
+        <ol id="weather-history-list"></ol>
+        <button id="weather-restore" type="button" data-text="restoreSwap" hidden></button>
+      </section>
+      <section id="budget-summary" hidden>
+        <h3 data-text="budgetTitle"></h3>
+        <div id="budget-totals"></div>
+        <form id="budget-conversion" class="print-omit">
+          <label><span data-text="convertCurrency"></span><input id="convert-currency" type="text" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="USD"></label>
+          <button data-text="convertBudget"></button>
+        </form>
+        <div id="budget-rate-info" aria-live="polite"></div>
+      </section>
+      <section id="offline-controls" hidden>
+        <div class="actions">
+          <button id="keep-offline" type="button" data-text="keepOffline"></button>
+          <button id="remove-offline" type="button" data-text="removeOffline" hidden></button>
+        </div>
+        <p id="offline-info" role="status" hidden></p>
+      </section>
+      <section id="weather" hidden>
+        <h3 data-text="weather"></h3>
+        <p id="weather-location"></p>
+        <button id="load-weather" type="button" data-text="loadWeather"></button>
+        <p id="weather-status" role="status" hidden></p>
+        <div id="weather-content"></div>
+        <div id="weather-watch" hidden>
+          <h4 data-text="weatherWatch"></h4>
+          <form id="weather-watch-form" hidden>
+            <label><span data-text="watchInterval"></span><select id="watch-interval">
+              <option value="" data-text="watchOff"></option><option value="3" data-text="watch3"></option>
+              <option value="6" data-text="watch6"></option><option value="12" data-text="watch12"></option><option value="24" data-text="watch24"></option>
+            </select></label>
+            <button data-text="watchSave"></button>
+          </form>
+          <div id="weather-watch-status" aria-live="polite"></div>
+        </div>
+      </section>
+      <div id="sharing" hidden>
+        <h3 data-text="sharing"></h3>
+        <form id="share">
+          <label><span data-text="access"></span><select name="mode"><option value="view" data-text="view"></option><option value="edit" data-text="edit"></option><option value="snapshot" data-text="snapshot"></option></select></label>
+          <label><span data-text="hours"></span><input name="hours" type="number" min="1" max="720" value="24" required></label>
+          <button data-text="makeLink"></button>
+        </form>
+        <div id="links"></div>
+        <div id="managed-shares"></div>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

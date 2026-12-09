@@ -1,0 +1,28 @@
+const SHELL = 'world-trip-shell-v9';
+const files = ['/', '/app.js', '/multi-day.js', '/day-preferences.js', '/style.css'];
+self.addEventListener('install',event => {
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate',event => {
+  event.waitUntil((async () => {
+    const previous = (await caches.keys()).filter(name => name.startsWith('world-trip-shell-') && name !== SHELL);
+    await Promise.all(previous.map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch',event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || !files.includes(url.pathname)) return;
+  event.respondWith((async () => {
+    try { return await fetch(event.request); }
+    catch {
+      const cached = await caches.match(url.pathname,{cacheName:SHELL});
+      return cached ?? Response.error();
+    }
+  })());
+});
+
+
+
+
+

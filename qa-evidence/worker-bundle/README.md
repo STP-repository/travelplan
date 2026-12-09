@@ -1,0 +1,1 @@
+This folder contains the built output assets for the worker "world-trip-ai-personal" generated at 2026-12-09T06:37:58.576Z.

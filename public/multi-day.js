@@ -1,0 +1,463 @@
+import { choicesForSlot, groupsForSlot, dayModes, dayStyles, isCalendarDate, meals, parseDayProfile, slotLabels, slotNames } from './day-preferences.js';
+
+const dayMs=86400000;
+const pageSize=7;
+const defaultSlot=()=>({kind:'auto',choices:[],first:'',last:'',fixed:false});
+const defaultDay=date=>({date,first:'',last:'',mode:'',style:'',limit:0,preferences:'',slots:{}});
+const modeLabels={WALK:'walk',DRIVE:'drive',BICYCLE:'cycle',TRANSIT:'transit'};
+
+export function initMultiDay(ui) {
+  const {byId,node,button,translated,t,form,provider,getLang,onDirty,readLocation,existingDate,existingIds,placeCard,accept}=ui;
+  const editor=byId('multi-day-editor');
+  const results=byId('multi-results');
+  const status=byId('multi-status');
+  const dates=byId('multi-dates');
+  const slotTable=byId('multi-slot-table');
+  const generate=byId('multi-generate');
+  const applyButton=byId('multi-apply');
+  const cancel=byId('multi-cancel');
+  const labelled=label=>label[getLang()==='ko'?0:1];
+  const profileMap=new Map();
+  const selected=new Set();
+  const previews=new Map();
+  let active;
+  let copied;
+  let pageIndex=0;
+  let running;
+
+  function message(key) {
+    status.replaceChildren(...(key?[translated('p',key)]:[]));
+  }
+  function range() {
+    const {start,end}=form.elements;
+    const a=start.value,b=end.value;
+    return isCalendarDate(a) && isCalendarDate(b) && a<=b ? {a,b,count:(Date.parse(b)-Date.parse(a))/dayMs+1} : null;
+  }
+  const dateAt=(start,index)=>new Date(Date.parse(start)+index*dayMs).toISOString().slice(0,10);
+  const printable=value=>new Intl.DateTimeFormat(getLang(),{dateStyle:'medium',timeZone:'UTC'}).format(new Date(value));
+  const locationKey=()=>JSON.stringify(readLocation() ?? null);
+  function profile(date) {
+    if (!profileMap.has(date)) profileMap.set(date,defaultDay(date));
+    return profileMap.get(date);
+  }
+  function saveDate() {
+    onDirty();
+  }
+  function labelInput(parent,key,type,value,change,options=[]) {
+    const label=node('label');
+    const field=node(type==='select'?'select': type==='textarea'?'textarea':'input');
+    if (field.tagName==='INPUT') field.type=type;
+    for (const [value,title] of options) {
+      const option=node('option',title);
+      option.value=value;
+      field.append(option);
+    }
+    field.value=value;
+    field.addEventListener('input',()=>change(field.value));
+    label.append(translated('span',key),field);
+    parent.append(label);
+    return field;
+  }
+  function showSlots(day) {
+    const area=node('div');
+    area.className='day-slots';
+    for (const slot of slotNames) {
+      const rule=day.slots[slot] ?? defaultSlot();
+      function keepRule() { day.slots[slot]=rule; saveDate(); }
+      const panel=node('details');
+      panel.className='day-slot';
+      panel.dataset.slot=slot;
+      const summary=node('summary',labelled(slotLabels[slot]));
+      panel.append(summary);
+      const options=['auto','select','skip',...(meals.includes(slot)?[]:['free','transit'])];
+      const kind=labelInput(panel,'multiSlotRule','select',rule.kind,value=>{
+        rule.kind=value;
+        choicesContainer.hidden=value!=='select';
+        if(value==='select' && !rule.choices.length){
+          const first=choicesContainer.querySelector('.multi-group');
+          if(first) first.open=true;
+        }
+        slots.hidden=value==='skip';
+        keepRule();
+      },options.map(value=>[value,t('multiRule_'+value)]));
+      kind.className='multi-kind';
+      const slots=node('div');
+      slots.className='multi-window';
+      slots.hidden=rule.kind==='skip';
+      labelInput(slots,'multiSlotFrom','time',rule.first,value=>{rule.first=value;keepRule();});
+      labelInput(slots,'multiSlotUntil','time',rule.last,value=>{rule.last=value;keepRule();});
+      const hold=node('label');
+      hold.className='multi-check';
+      const fixed=node('input');
+      fixed.type='checkbox';
+      fixed.checked=rule.fixed;
+      fixed.addEventListener('change',()=>{rule.fixed=fixed.checked;keepRule();});
+      hold.append(fixed,translated('span','multiFixed'));
+      slots.append(hold);
+      panel.append(slots);
+      const choiceMap=choicesForSlot(slot);
+      const groups=groupsForSlot(slot);
+
+      // R14.3 — search input, clear button, and selection count
+      const choicesContainer=node('div');
+      choicesContainer.hidden=rule.kind!=='select';
+      choicesContainer.className='multi-choices-container';
+
+      const choicesHead=node('div');
+      choicesHead.className='multi-choices-head';
+      const searchInput=node('input');
+      searchInput.type='search';
+      searchInput.placeholder=t('multiSearch');
+      searchInput.setAttribute('aria-label',t('multiSearch'));
+      searchInput.className='multi-search';
+      const clearBtn=node('button',t('multiClearChoices'));
+      clearBtn.type='button';
+      clearBtn.className='multi-clear-btn';
+      const countSpan=node('span');
+      countSpan.className='multi-count';
+      choicesHead.append(searchInput,clearBtn,countSpan);
+      choicesContainer.append(choicesHead);
+
+      const allCheckboxes=[];
+
+      function updateCount(){
+        const n=rule.choices.length;
+        countSpan.textContent=n ? t('multiSelected').replace('{n}',String(n)) : '';
+        clearBtn.disabled=!n;
+      }
+
+      function applySearch(){
+        const q=searchInput.value.trim().toLowerCase();
+        for(const cb of allCheckboxes){
+          const text=cb.closest('label')?.textContent.toLowerCase() ?? '';
+          const match=!q || text.includes(q);
+          cb.closest('label').hidden=!match;
+        }
+        // hide empty group sections
+        for(const section of choicesContainer.querySelectorAll('.multi-group')){
+          const anyVisible=[...section.querySelectorAll('label')].some(l=>!l.hidden);
+          section.hidden=!anyVisible;
+        }
+      }
+
+      searchInput.addEventListener('input',applySearch);
+      clearBtn.addEventListener('click',()=>{
+        for(const cb of allCheckboxes) cb.checked=false;
+        rule.choices=[];
+        keepRule();
+        updateCount();
+      });
+
+      // R14.3 — group sections with expand/collapse
+      for(const group of groups){
+        const groupSection=node('details');
+        groupSection.className='multi-group';
+        groupSection.open=group.keys.some(k=>rule.choices.includes(k));
+        const groupSummary=node('summary',labelled(group.label));
+        groupSection.append(groupSummary);
+
+        for(const key of group.keys){
+          const languages=choiceMap[key];
+          if(!languages) continue;
+          const label=node('label');
+          label.className='multi-check';
+          const checkbox=node('input');
+          checkbox.type='checkbox';
+          checkbox.value=key;
+          checkbox.checked=rule.choices.includes(key);
+          checkbox.addEventListener('change',()=>{
+            rule.choices=checkbox.checked ? [...rule.choices,key] : rule.choices.filter(x=>x!==key);
+            keepRule();
+            updateCount();
+          });
+          label.append(checkbox,node('span',labelled(languages)));
+          groupSection.append(label);
+          allCheckboxes.push(checkbox);
+        }
+        choicesContainer.append(groupSection);
+      }
+
+      updateCount();
+      panel.append(choicesContainer);
+      area.append(panel);
+    }
+    return area;
+  }
+  function renderEditor() {
+    editor.replaceChildren();
+    if (!active) return;
+    const day=profile(active);
+    const panel=node('div');
+    panel.className='multi-card';
+    const select=node('label');
+    select.className='multi-check';
+    const check=node('input');
+    check.type='checkbox';
+    check.checked=selected.has(day.date);
+    check.addEventListener('change',()=>{if(check.checked)selected.add(day.date);else selected.delete(day.date);});
+    select.append(check,translated('span','multiInclude'));
+    panel.append(node('h3',printable(day.date)),select);
+    const window=node('div');
+    window.className='dates';
+    labelInput(window,'draftFirst','time',day.first,value=>{day.first=value;saveDate();});
+    labelInput(window,'draftLast','time',day.last,value=>{day.last=value;saveDate();});
+    panel.append(window);
+    const settings=node('div');
+    settings.className='multi-settings';
+    labelInput(settings,'draftMode','select',day.mode,value=>{day.mode=value;saveDate();},
+      [['',t('draftChooseMode')],...dayModes.map(mode=>[mode,t(modeLabels[mode])])]);
+    labelInput(settings,'multiStyle','select',day.style,value=>{day.style=value;saveDate();},
+      [['',t('multiRule_auto')],...Object.entries(dayStyles).map(([id,labels])=>[id,labelled(labels)])]);
+    const count=labelInput(settings,'draftMaximum','number',day.limit||'',value=>{day.limit=Number(value);saveDate();});
+    count.min='1';count.max='5';
+    const notes=labelInput(settings,'draftPreferences','textarea',day.preferences,value=>{day.preferences=value;saveDate();});
+    notes.maxLength=1200;
+    const controls=node('div');
+    controls.className='actions';
+    controls.append(button('multiCopy',()=>{copied=structuredClone(day);paste.disabled=false;message('multiCopied');}));
+    const paste=button('multiPaste',()=>{
+      if (!copied) return;
+      profileMap.set(day.date,{...structuredClone(copied),date:day.date});
+      saveDate();
+      renderEditor();
+    });
+    paste.disabled=!copied;
+    const copyAll=button('multiCopySelected',()=>{
+      for(const date of selected) if(date!==day.date) profileMap.set(date,{...structuredClone(day),date});
+      saveDate();
+      message('multiCopied');
+    });
+    controls.append(paste,copyAll,button('multiReset',()=>{
+      profileMap.set(day.date,defaultDay(day.date));selected.delete(day.date);previews.delete(day.date);
+      saveDate();renderEditor();renderPreviews();
+    }));
+    panel.append(settings,showSlots(day),controls);
+    editor.append(panel);
+  }
+  function renderTable() {
+    slotTable.replaceChildren();
+    const valid=range();
+    if (!valid || !byId('multi-day').open) return;
+    const tbl=node('table');
+    tbl.className='multi-day-tbl';
+    const thead=node('thead');
+    const hrow=node('tr');
+    const th0=node('th');
+    th0.className='multi-tbl-lh';
+    hrow.append(th0);
+    const start=pageIndex*pageSize;
+    const end=Math.min(start+pageSize,valid.count);
+    for(let i=start;i<end;i++){
+      const value=dateAt(valid.a,i);
+      const th=node('th');
+      th.scope='col';
+      const btn=node('button',printable(value));
+      btn.type='button';
+      btn.setAttribute('aria-pressed',String(value===active));
+      if(selected.has(value)) btn.dataset.selected='true';
+      btn.addEventListener('click',()=>{active=value;renderDates();});
+      th.append(btn);
+      hrow.append(th);
+    }
+    thead.append(hrow);
+    tbl.append(thead);
+    const tbody=node('tbody');
+    for(const slot of slotNames){
+      const tr=node('tr');
+      const th=node('th');
+      th.scope='row';
+      th.className='multi-tbl-lh';
+      th.textContent=labelled(slotLabels[slot]);
+      tr.append(th);
+      for(let i=start;i<end;i++){
+        const value=dateAt(valid.a,i);
+        const day=profile(value);
+        const td=node('td');
+        if(value===active) td.className='multi-tbl-active';
+        const opts=['auto','select','skip',...(meals.includes(slot)?[]:['free','transit'])];
+        const sel=node('select');
+        sel.setAttribute('aria-label',labelled(slotLabels[slot])+': '+printable(value));
+        for(const opt of opts){
+          const o=node('option',t('multiRule_'+opt));
+          o.value=opt;
+          sel.append(o);
+        }
+        sel.value=(day.slots[slot]??defaultSlot()).kind;
+        const badge=node('span');
+        badge.className='multi-tbl-count';
+        const refreshBadge=()=>{
+          const r=day.slots[slot];
+          const n=r&&r.choices&&r.choices.length;
+          badge.textContent=n&&r.kind==='select'?'('+n+')':'';
+        };
+        refreshBadge();
+        sel.addEventListener('change',()=>{
+          if(!day.slots[slot]) day.slots[slot]=defaultSlot();
+          day.slots[slot].kind=sel.value;
+          saveDate();
+          refreshBadge();
+          if(active===value) renderEditor();
+        });
+        td.addEventListener('click',e=>{if(e.target===td){active=value;renderDates();}});
+        td.append(sel,badge);
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+    tbl.append(tbody);
+    slotTable.append(tbl);
+  }
+  function renderDates() {
+    const valid=range();
+    dates.replaceChildren();
+    dates.setAttribute('aria-label',t('multiTitle'));
+    byId('multi-prev').disabled=!valid || pageIndex===0;
+    byId('multi-next').disabled=!valid || (pageIndex+1)*pageSize>=valid.count;
+    if (!valid) {active=undefined;renderEditor();slotTable.replaceChildren();return;}
+    if (!active || active<valid.a || active>valid.b) active=valid.a;
+    const start=pageIndex*pageSize;
+    for(let i=start;i<Math.min(start+pageSize,valid.count);i++){
+      const value=dateAt(valid.a,i);
+      const item=node('button',printable(value));
+      item.type='button';
+      item.setAttribute('aria-pressed',String(value===active));
+      item.setAttribute('aria-label',(selected.has(value)?'✓ ':'')+printable(value));
+      item.dataset.date=value;
+      item.dataset.selected=String(selected.has(value));
+      item.addEventListener('click',()=>{
+        active=value;
+        renderDates();
+        dates.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      dates.append(item);
+    }
+    renderEditor();
+    renderTable();
+  }
+  function selectAllDates(select) {
+    const valid=range();
+    if (!valid) return;
+    if (select) for(let i=0;i<valid.count;i++) selected.add(dateAt(valid.a,i));
+    else selected.clear();
+    renderDates();
+  }
+  function renderPreviews() {
+    results.replaceChildren();
+    for(const [date,entry] of [...previews].sort(([a],[b])=>a.localeCompare(b))){
+      const panel=node('section');
+      panel.className='multi-card';
+      panel.dataset.previewDate=date;
+      panel.append(node('h3',printable(date)));
+      if(entry.error) panel.append(translated('p',entry.error));
+      else {
+        if (!entry.result.visits.length) panel.append(translated('p','draftEmpty'));
+        for(const visit of entry.result.visits){
+          const card=placeCard(visit.place);
+          card.prepend(node('p',(visit.slot ? labelled(slotLabels[visit.slot])+' · ' : '')+visit.time+' – '+visit.endTime),
+            translated('p',visit.hours));
+          if (visit.protection) card.append(translated('p',visit.protection));
+          if (visit.transfer) {
+            const number=new Intl.NumberFormat(getLang(),{maximumFractionDigits:1});
+            card.append(node('p',number.format(visit.transfer.distanceMeters/1000)+' km · '+
+              number.format(visit.transfer.seconds/60)+' '+t('minutes')));
+            for(const warning of visit.transfer.warnings ?? []) card.append(node('p',warning));
+          }
+          panel.append(card);
+        }
+        for(const issue of entry.result.warnings){
+          const line=node('p');
+          if (issue.slot) line.append(node('strong',labelled(slotLabels[issue.slot])+' · '));
+          if (issue.time) line.append(node('span',issue.time+' · '));
+          line.append(translated('span',issue.key));
+          panel.append(line);
+        }
+      }
+      results.append(panel);
+    }
+    applyButton.hidden=![...previews.values()].some(entry=>entry.result?.visits.length);
+  }
+  byId('multi-select-all').addEventListener('click',()=>selectAllDates(true));
+  byId('multi-deselect-all').addEventListener('click',()=>selectAllDates(false));
+  byId('multi-prev').addEventListener('click',()=>move(-1));
+  byId('multi-next').addEventListener('click',()=>move(1));
+  function move(direction) {
+    const valid=range();
+    if(!valid)return;
+    pageIndex+=direction;
+    active=dateAt(valid.a,pageIndex*pageSize);
+    renderDates();
+  }
+  for(const input of [form.elements.start,form.elements.end])input.addEventListener('input',()=>{
+    const valid=range();
+    if (valid && active>=valid.a && active<=valid.b) pageIndex=Math.floor((Date.parse(active)-Date.parse(valid.a))/dayMs/pageSize);
+    else pageIndex=0;
+    renderDates();
+  });
+  byId('multi-day').addEventListener('toggle',()=>{ if (byId('multi-day').open) renderDates(); });
+  generate.addEventListener('click',async()=>{
+    if (running) return;
+    const valid=range(),location=readLocation();
+    const days=[...selected].filter(date=>valid && valid.a<=date && date<=valid.b).sort();
+    if (!location || !days.length) return message('multiNeedDays');
+    const filter=[...existingIds()];
+    const signature=locationKey();
+    const signalController=running=new AbortController();
+    generate.disabled=true;cancel.hidden=false;
+    try {
+      for (const date of days) {
+        if (signalController.signal.aborted) break;
+        if (existingDate(date)) {previews.set(date,{error:'draftExisting'});renderPreviews();continue;}
+        const day=parseDayProfile(profile(date),{complete:true});
+        if (!day) {previews.set(date,{error:'dayInvalid'});renderPreviews();continue;}
+        message('searching');
+        const used=[...new Set([...filter,...[...previews].filter(([key])=>key!==date)
+          .flatMap(([,entry])=>entry.result?.visits.map(visit=>visit.place.id) ?? [])])];
+        try {
+          const {first,last,preferences,mode,limit}=day;
+          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences,mode,limit,
+            profile:day,lang:getLang(),exclude:used},60000);
+          if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day)});
+        } catch(error) {
+          if (!signalController.signal.aborted) previews.set(date,{error:error.message});
+          if (['aiBusy','mapsBusy','aiSetup','mapsSetup','freeAiSetup'].includes(error.message)) break;
+        } finally {renderPreviews();}
+      }
+      message(signalController.signal.aborted?'multiCancelled':'multiReview');
+    } finally {
+      running=null;
+      generate.disabled=false;cancel.hidden=true;
+    }
+  });
+  cancel.addEventListener('click',()=>running?.abort());
+  applyButton.addEventListener('click',()=>{
+    const valid=range();
+    const used=new Set(existingIds());
+    let added=false,skipped=false;
+    for(const [date,entry] of previews){
+      if(!entry.result?.visits.length) continue;
+      if(!valid || date<valid.a || date>valid.b || entry.signature!==locationKey() ||
+          JSON.stringify(parseDayProfile(profile(date),{complete:true}))!==entry.day ||
+          existingDate(date) || entry.result.visits.some(visit=>used.has(visit.place.id))) {skipped=true;continue;}
+      for(const visit of entry.result.visits){accept(visit);used.add(visit.place.id);}
+      previews.delete(date);added=true;
+    }
+    if(added)onDirty();
+    renderPreviews();
+    message(skipped?'draftChanged':added?'draftAdded':null);
+  });
+  return {
+    render(){renderDates();renderPreviews();},
+    restore(profiles,{keepOutside=false}={}){
+      if(!keepOutside)profileMap.clear();
+      for(const item of profiles ?? [])profileMap.set(item.date,structuredClone(item));
+      running?.abort();
+      selected.clear();previews.clear();message();renderDates();renderPreviews();
+    },
+    collect(){
+      const valid=range();
+      if(!valid)return [];
+      return [...profileMap.values()].filter(day=>day.date>=valid.a && day.date<=valid.b &&
+        (day.first || day.last || day.mode || day.style || day.limit || day.preferences || Object.keys(day.slots).length));
+    },
+  };
+}

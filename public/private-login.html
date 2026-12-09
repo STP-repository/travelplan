@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트래블플랜</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/private-login.js"></script>
+</head>
+<body>
+<header><span class="brand">트래블플랜</span><button id="language" type="button">English</button></header>
+<main>
+  <section class="intro"><h1 id="access-title"></h1></section>
+  <section class="panel private-panel">
+    <form id="private-login">
+      <label id="login-id-group" hidden><span id="login-id-label"></span><input name="loginId" maxlength="60" autocomplete="username"></label>
+      <label><span id="password-label"></span><input name="password" type="password" maxlength="200" required autocomplete="current-password"></label>
+      <button class="primary" id="login-submit"></button>
+      <p id="login-error" role="status"></p>
+    </form>
+  </section>
+</main>
+</body>
+</html>

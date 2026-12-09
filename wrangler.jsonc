@@ -1,0 +1,19 @@
+{
+  "name": "world-trip-ai-personal",
+  "main": "./worker.mjs",
+  "compatibility_date": "2026-12-09",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none"
+  },
+  "vars": {
+    "OPEN_METEO_EVALUATION": "1"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  }
+}

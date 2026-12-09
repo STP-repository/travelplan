@@ -1,0 +1,80 @@
+{
+  "browser": "158.0.4370.61",
+  "node": "v26.3.0",
+  "platform": "win32",
+  "recordedAt": "2026-12-09T05:46:01.436Z",
+  "scenarios": [
+    {
+      "device": "desktop",
+      "state": "cold",
+      "samples": 20,
+      "failures": 0,
+      "lcpMs": {
+        "mean": 94,
+        "median": 84,
+        "p95": 92,
+        "max": 336
+      },
+      "loadMs": {
+        "mean": 71,
+        "median": 68,
+        "p95": 76,
+        "max": 125
+      }
+    },
+    {
+      "device": "desktop",
+      "state": "warm",
+      "samples": 20,
+      "failures": 0,
+      "lcpMs": {
+        "mean": 50,
+        "median": 48,
+        "p95": 56,
+        "max": 56
+      },
+      "loadMs": {
+        "mean": 38,
+        "median": 38,
+        "p95": 41,
+        "max": 42
+      }
+    },
+    {
+      "device": "mobile-throttled",
+      "state": "cold",
+      "samples": 20,
+      "failures": 0,
+      "lcpMs": {
+        "mean": 865,
+        "median": 858,
+        "p95": 904,
+        "max": 920
+      },
+      "loadMs": {
+        "mean": 841,
+        "median": 838,
+        "p95": 879,
+        "max": 894
+      }
+    },
+    {
+      "device": "mobile-throttled",
+      "state": "warm",
+      "samples": 20,
+      "failures": 0,
+      "lcpMs": {
+        "mean": 149,
+        "median": 148,
+        "p95": 200,
+        "max": 212
+      },
+      "loadMs": {
+        "mean": 124,
+        "median": 122,
+        "p95": 170,
+        "max": 183
+      }
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { makeWeatherProvider } from '../weather.mjs';
+
+const location = {id:1,name:'Berlin',latitude:52.52,longitude:13.41,timezone:'Europe/Berlin'};
+const seconds = date => Date.parse(date)/1000;
+const response = value => new Response(JSON.stringify(value),{headers:{'Content-Type':'application/json'}});
+
+test('geocoding validates results, deduplicates inflight requests and retains qualifiers', async () => {
+  let calls = 0;
+  const provider = makeWeatherProvider({OPEN_METEO_EVALUATION:'1'}, async url => {
+    calls++;
+    assert.equal(url.hostname,'geocoding-api.open-meteo.com');
+    assert.equal(url.searchParams.get('name'),'Berlin, Germany');
+    assert.equal(url.searchParams.get('language'),'en');
+    return response({results:[{...location,admin1:'Berlin',country:'Germany'},{...location,timezone:'bad-zone'}]});
+  });
+  const [a,b] = await Promise.all([provider.search('Berlin, Germany','en'),provider.search('Berlin, Germany','en')]);
+  assert.equal(calls,1);
+  assert.deepEqual(a,b);
+  assert.deepEqual(a,[{...location,region:'Berlin · Germany'}]);
+});
+test('forecast preserves both repeated local hours and separates missing data from zero', async context => {
+  context.mock.timers.enable({apis:['Date'],now:Date.parse('2027-10-30T12:00:00Z')});
+  const times = ['2027-10-30T23:00:00Z','2027-10-31T00:00:00Z','2027-10-31T01:00:00Z','2027-10-31T23:00:00Z'].map(seconds);
+  const provider = makeWeatherProvider({OPEN_METEO_API_KEY:'test-only'},async url => {
+    assert.equal(url.hostname,'customer-api.open-meteo.com');
+    assert.equal(url.searchParams.get('apikey'),'test-only');
+    assert.equal(url.searchParams.get('timeformat'),'unixtime');
+    return response({timezone:location.timezone,utc_offset_seconds:7200,
+      hourly:{time:times,temperature_2m:[5,0,null,12],precipitation:[null,0,1.2,null]},
+      daily:{time:[seconds('2027-10-30T22:00:00Z')],sunrise:[seconds('2027-10-31T05:00:00Z')],sunset:[null]},
+    });
+  });
+  const data = await provider.forecast(location,'2027-10-31','2027-10-31');
+  assert.deepEqual(data.hourly.map(h=>h.timestamp),times.slice(0,3));
+  assert.deepEqual(data.hourly.map(h=>h.temperature_2m),[5,0,null]);
+  assert.deepEqual(data.hourly.map(h=>h.precipitation),[null,0,1.2]);
+  assert.deepEqual(data.sun,[{day:'2027-10-31',sunrise:seconds('2027-10-31T05:00:00Z'),sunset:null}]);
+  assert.equal((await provider.forecast(location,'2099-12-01','2099-12-01')).hourly.length,0);
+});
+test('disabled, rate-limited and malformed upstream responses are distinguished', async () => {
+  await assert.rejects(makeWeatherProvider({}).search('Paris','en'),{status:503,code:'weatherSetup'});
+  const throttled = makeWeatherProvider({OPEN_METEO_EVALUATION:'1'},async () => new Response('',{status:429}));
+  await assert.rejects(throttled.search('Paris','en'),{status:429,code:'weatherBusy'});
+  const bad = makeWeatherProvider({OPEN_METEO_EVALUATION:'1'},async () => response({results:'invalid'}));
+  await assert.rejects(bad.search('Paris','en'),{status:502,code:'weatherError'});
+});
+
+test('the Seoul Korean short name reaches the indexed administrative name', async () => {
+  const provider = makeWeatherProvider({OPEN_METEO_EVALUATION:'1'},async url => {
+    assert.equal(url.searchParams.get('name'),'서울특별시, KR');
+    return response({results:[]});
+  });
+  assert.deepEqual(await provider.search('서울, KR','ko'),[]);
+});
