@@ -16,7 +16,7 @@ export function makeCodeAccess(env,secret,clock=Date.now) {
   const accounts=new Map();
   for(const [value,password] of Object.entries(configured)){
     const id=normalizeId(value);
-    if(!codeId.test(id)||users.has(id)||typeof password!=='string'||[...password].length<16||password.length>200){
+    if(!codeId.test(id)||users.has(id)||typeof password!=='string'||[...password].length<4||password.length>200){
       throw fault(503,'accessSetup');
     }
     const account=createHmac('sha256',secret).update('user:'+id).digest('hex');
