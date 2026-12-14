@@ -741,7 +741,8 @@ async function fetchSuggestions(start, end,more=false) {
     ...(byId('backpack-difficulty')?.value && byId('backpack-difficulty').value!=='any' ? {difficulty:byId('backpack-difficulty').value} : {}),
     ...(byId('backpack-ferry')?.value && byId('backpack-ferry').value!=='any' ? {ferry:byId('backpack-ferry').value} : {}),
     ...(byId('backpack-legal')?.checked ? {legalOnly:true} : {}),
-  } : isAutoAutocamp?{kind:'autocamp',focus:'camp_site',transport:'driving',toilet:false,requiredFacilities}:
+  } : isAutoAutocamp?{kind:'autocamp',focus:'camp_site',transport:'driving',toilet:false,requiredFacilities,
+    requiredViews:[...byId('camping-view-chips').querySelectorAll('input:checked')].map(input=>input.value)}:
     mode===3 && /(?:백패킹|빽패킹|\bbackpacking\b)/iu.test(prefs) && !/(?:백패킹|빽패킹)\s*(?:제외|말고|없이)|\b(?:no|without)\s+backpacking\b/iu.test(prefs)
       ? {focus:/(?:섬\s*만|\bislands?\s+only\b)/iu.test(prefs)?'island':'any',transport:'any',toilet:false}:null;
   const analysis=confirmedAnalysis();

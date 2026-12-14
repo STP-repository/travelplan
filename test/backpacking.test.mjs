@@ -15,6 +15,17 @@ test('official auto-camping lookup separates site rates from booking availabilit
 });
 
 const center={latitude:34.8,longitude:127.7};
+test('explicit camping conditions survive validation and require official evidence',async()=>{
+  const trail=parseBackpacking({focus:'mountain',transport:'transit',toilet:true,ferry:'none',difficulty:'moderate',legalOnly:true});
+  assert.deepEqual(trail,{focus:'mountain',transport:'transit',toilet:true,ferry:'none',difficulty:'moderate',legalOnly:true});
+  const options=parseBackpacking({focus:'camp_site',transport:'driving',toilet:false,kind:'autocamp',requiredFacilities:['electricity'],requiredViews:['sea_view']});
+  const site={name:'official',vehicleVerified:true,facilities:{electricity:'verified'}};
+  const unconfirmed=await checkBackpacking(null,center,'ko',options,async()=>[site]);
+  assert.deepEqual(unconfirmed.sites,[]);
+  assert.deepEqual(unconfirmed.unverifiedSites,[site]);
+  const confirmed=await checkBackpacking(null,center,'ko',options,async()=>[{...site,verifiedViews:['sea_view']}]);
+  assert.equal(confirmed.status,'found');
+});
 const node=(id,name,lat,lon,tags)=>({type:'node',id,lat,lon,tags:{name,...tags}});
 
 test('backpacking uses mapped camps and toilets, and links only nearby mapped food',async()=>{

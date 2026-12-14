@@ -85,7 +85,9 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
               'PURPOSE: rest and relaxation trip. Recommend destinations known for spas, healing, beaches, scenic nature, or peaceful resorts. photoKind MUST be "attraction" for every entry. photoTopics should focus on relaxing or scenic venues.',
             ] : []),
             ...(input.backpacking?[
-              'This is a backpacking trip. Prefer populated bases NEAR established official campsites. Only recommend cities where actual legal campsites are known to exist nearby.',
+              input.backpacking.kind==='autocamp'
+                ? 'This is a drive-in camping trip. Find geographic bases near real drive-in campsites. Treat requested facilities and views as requirements; the app will verify them from operator sources.'
+                : 'This is a backpacking trip. Prefer geographic bases near established legal campsites where travelers can arrive on foot.',
               input.backpacking.focus==='island' ? 'Focus: island camping. Only suggest towns on islands with known camping access, not mainland cities with ferry ports.' :
                 input.backpacking.focus==='mountain' ? 'Focus: mountain/trail camping. Only suggest cities near established mountain trails or backcountry camping areas (e.g., near national park trailheads).' : '',
               input.backpacking.transport==='transit' ? 'Transport: public transport and walking only (no car). Prioritize destinations reachable by bus, train, or ferry from major cities.' : '',

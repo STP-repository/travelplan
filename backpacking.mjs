@@ -1,16 +1,25 @@
+const views=['sea_view','mountain_view','forest','valley','lake_view','riverside','island','sunrise_sunset','stargazing'];
+
 export function parseBackpacking(value) {
   if (!value || typeof value!=='object' || Array.isArray(value)) return null;
   const {focus,transport,toilet}=value;
-  if (!['any','camp_site','island'].includes(focus) ||
+  if (!['any','camp_site','island','mountain'].includes(focus) ||
       !['any','transit','driving'].includes(transport) || typeof toilet!=='boolean') return null;
   if (value.kind==='autocamp') {
     const supported=['private_toilet','private_shower','electricity','bbq','water_tap','car_access','store','wifi'];
     if (focus!=='camp_site' || transport!=='driving' || !Array.isArray(value.requiredFacilities) ||
         value.requiredFacilities.length>supported.length || value.requiredFacilities.some(item=>!supported.includes(item))) return null;
-    return {focus,transport,toilet,kind:'autocamp',requiredFacilities:[...new Set(value.requiredFacilities)]};
+    const requiredViews=value.requiredViews ?? [];
+    if (!Array.isArray(requiredViews) || requiredViews.length>views.length || requiredViews.some(view=>!views.includes(view))) return null;
+    return {focus,transport,toilet,kind:'autocamp',requiredFacilities:[...new Set(value.requiredFacilities)],
+      ...(requiredViews.length?{requiredViews:[...new Set(requiredViews)]}:{})};
   }
   if (value.kind!==undefined) return null;
-  return {focus,transport,toilet};
+  const {difficulty,ferry,legalOnly}=value;
+  if ((difficulty!==undefined && !['easy','moderate','hard'].includes(difficulty)) ||
+      (ferry!==undefined && !['required','none'].includes(ferry)) ||
+      (legalOnly!==undefined && typeof legalOnly!=='boolean')) return null;
+  return {focus,transport,toilet,...(difficulty?{difficulty}:{}),...(ferry?{ferry}:{}),...(legalOnly?{legalOnly}:{})};
 }
 
 function distance(a,b) {
@@ -24,10 +33,15 @@ function distance(a,b) {
 export async function checkBackpacking(provider,center,lang,options,officialCamping) {
   const official=officialCamping ? await officialCamping(center,lang,options) : [];
   const verified=official.filter(site=>(options.focus!=='island' || site.islandVerified===true) &&
+    (options.focus!=='mountain' || site.mountainVerified===true) &&
+    (!options.ferry || site.ferry===options.ferry) && (!options.difficulty || site.difficulty===options.difficulty) &&
     (!options.toilet || site.toilets==='yes') &&
     (options.kind!=='autocamp' || (site.vehicleVerified===true &&
-      options.requiredFacilities.every(facility=>site.facilities?.[facility]==='verified'))));
-  if (!provider?.backpackingSearch) return {status:verified.length?'found':'unavailable',sites:verified};
+      options.requiredFacilities.every(facility=>site.facilities?.[facility]==='verified') &&
+      (options.requiredViews ?? []).every(view=>site.verifiedViews?.includes(view)))));
+  const unmatched=official.filter(site=>!verified.includes(site));
+  if (!provider?.backpackingSearch) return {status:verified.length?'found':unmatched.length?'unconfirmed':'unavailable',sites:verified,
+    ...(unmatched.length?{unverifiedSites:unmatched}:{})};
   try {
     const places=await provider.backpackingSearch(center,lang);
     const camps=places.filter(p=>p.types?.includes('camp_site'));
@@ -41,7 +55,7 @@ export async function checkBackpacking(provider,center,lang,options,officialCamp
           ...(website?{booking:{status:'unknown',url:website}}:{})};
         return {...site,food:nearbyFood(site)};
       });
-    const tentative=sites.filter(site=>!verified.some(item=>item.name===site.name));
+    const tentative=[...unmatched,...sites.filter(site=>!official.some(item=>item.name===site.name))];
     const confirmed=verified.map(site=>{
       // Only attach mapped amenities when the operator's physical address matches.
       const normalize=value=>value?.normalize('NFKC').replace(/\s+/g,'');
@@ -51,6 +65,7 @@ export async function checkBackpacking(provider,center,lang,options,officialCamp
     return {status:confirmed.length?'found':'unconfirmed',sites:confirmed,
       ...(tentative.length?{unverifiedSites:tentative}:{})};
   } catch {
-    return {status:verified.length?'found':'unavailable',sites:verified};
+    return {status:verified.length?'found':unmatched.length?'unconfirmed':'unavailable',sites:verified,
+      ...(unmatched.length?{unverifiedSites:unmatched}:{})};
   }
 }
