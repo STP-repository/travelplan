@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트래블플랜 — 회원가입</title>
+<link rel="icon" href="/logo.png" type="image/png">
+<link rel="stylesheet" href="/brand.css">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/register.js"></script>
+</head>
+<body>
+<header><a href="/" class="brand app-brand"><img src="/logo.png" width="48" height="48" alt=""><span>DH TRAVEL</span></a><button id="language" type="button">English</button></header>
+<main>
+  <section class="intro"><h1 id="register-title"></h1></section>
+  <section class="panel private-panel">
+    <form id="register-form">
+      <label><span id="id-label"></span><input name="loginId" maxlength="60" autocomplete="username" required></label>
+      <label><span id="password-label"></span><input name="password" type="password" maxlength="200" required autocomplete="new-password"></label>
+      <label><span id="confirm-label"></span><input name="confirm" type="password" maxlength="200" required autocomplete="new-password"></label>
+      <button class="primary" id="register-submit"></button>
+      <p id="register-error" role="status"></p>
+    </form>
+    <p style="text-align:center;margin-top:.25rem"><a href="/" id="login-link-text"></a></p>
+  </section>
+</main>
+</body>
+</html>

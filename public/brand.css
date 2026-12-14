@@ -1,0 +1,24 @@
+.app-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  color: #12634e;
+  font-size: 1.125rem;
+  font-weight: 900;
+  letter-spacing: normal;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-brand img {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  object-fit: contain;
+}
+
+@media (max-width: 760px) {
+  .app-brand { font-size: 1rem; }
+  .app-brand img { width: 2.75rem; height: 2.75rem; }
+}
