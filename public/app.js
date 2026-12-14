@@ -648,9 +648,13 @@ function stopSearch(row, stop) {
   const name = row.querySelector('[data-field="name"]');
   const unlink = button('clearPlace',() => select(undefined));
   let controller;
-  function select(id) {
+  function select(id, place) {
     if (id) row.dataset.placeId = id;
     else delete row.dataset.placeId;
+    delete row.dataset.latitude; delete row.dataset.longitude;
+    if (id && /^(osm_|official_)/.test(id) && Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
+      row.dataset.latitude=String(place.latitude); row.dataset.longitude=String(place.longitude);
+    }
     name.required = !id;
     picked.hidden = unlink.hidden = !id;
     if (id) {
@@ -687,7 +691,7 @@ function stopSearch(row, stop) {
         const choose = node('button',place.name);
         choose.className = 'place-choice';
         choose.type = 'button';
-        choose.addEventListener('click',() => { select(place.id); setMessage(); });
+        choose.addEventListener('click',() => { select(place.id,place); setMessage(); });
         item.replaceChild(choose,item.firstChild);
         result.append(item);
       }
@@ -1161,6 +1165,9 @@ function addStop(stop = {date:form.elements.start.value,time:'09:00',name:'',not
   const row = node('div');
   row.className = 'entry';
   if (stop.mode) row.dataset.mode = stop.mode;
+  if (openMapPlace(stop) && Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)) {
+    row.dataset.latitude=String(stop.latitude); row.dataset.longitude=String(stop.longitude);
+  }
   for (const [field,type,max] of [['date','date'],['time','time'],['endTime','time'],['name','text',400],['notes','textarea',2000]]) {
     const label = node('label');
     const input = node(type === 'textarea' ? 'textarea' : 'input');
@@ -1282,46 +1289,132 @@ byId('directions-tab').addEventListener('click',()=>{setItineraryView('map');ref
 const mapDayColors=['#e74c3c','#2980b9','#27ae60','#8e44ad','#e67e22','#1abc9c','#d35400'];
 let leafletMap=null;
 let leafletLayers=[];
+let mapPreviewStops=[];
+const mapPlaceCache=new Map();
+let mapRevision=0;
+let mapController;
+const mapRouteCache=new Map();
+const validMapPoint=p=>Number.isFinite(p?.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p?.longitude)&&Math.abs(p.longitude)<=180;
 function refreshLeafletSize(){if(leafletMap)requestAnimationFrame(()=>leafletMap.invalidateSize());}
+function mapStatus(container,message){
+  let el=container.parentElement.querySelector('[data-map-status]');
+  if(!el){el=node('p');el.dataset.mapStatus='';el.setAttribute('role','status');container.after(el);}
+  el.textContent=message;el.hidden=!message;
+}
+function mapStops(stops){
+  const combined=new Map();
+  for(const stop of [...stops,...mapPreviewStops]) {
+    const key=JSON.stringify([stop.date,stop.time,stop.placeId||stop.name]);
+    combined.set(key,stop);
+  }
+  return [...combined.values()].sort((a,b)=>(a.date+' '+a.time).localeCompare(b.date+' '+b.time));
+}
+const openMapPlace=p=>!p?.placeId||/^(osm_|official_)/.test(p.placeId);
+function routeCoordinates(route){
+  if(route?.sourceKind!=='osm')return null;
+  const points=route?.geometry?.type==='LineString'?route.geometry.coordinates:null;
+  if(!Array.isArray(points)||points.length<2||!points.every(p=>Array.isArray(p)&&validMapPoint({latitude:p[1],longitude:p[0]})))return null;
+  return points.map(p=>[p[1],p[0]]);
+}
 function updateItineraryLeafletMap(container,stops,location,filterDay){
-  if(!window.L)return;
+  const revision=++mapRevision;
+  mapController?.abort();
+  const controller=mapController=new AbortController();
+  if(!window.L){mapStatus(container,lang==='ko'?'지도 라이브러리를 불러오지 못했습니다. 아래 Google 지도 링크를 이용하세요.':'Map library could not load. Use the Google Maps link below.');return;}
   if(!leafletMap){
     leafletMap=L.map(container,{zoomControl:true,scrollWheelZoom:true});
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+    const tiles=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
       attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',maxZoom:19,
     }).addTo(leafletMap);
+    tiles.on('tileerror',()=>mapStatus(container,lang==='ko'?'지도 배경을 불러오지 못했습니다.':'Map tiles could not load.'));
   }
   leafletLayers.forEach(l=>leafletMap.removeLayer(l));
   leafletLayers=[];
-  const filtered=filterDay?stops.filter(s=>s.date===filterDay):stops;
-  const withCoords=filtered.filter(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude));
-  if(!withCoords.length){
-    if(location)leafletMap.setView([location.latitude,location.longitude],11);
-    return;
+  const all=mapStops(stops).map(stop=>{
+    const cached=mapPlaceCache.get(JSON.stringify([stop.placeId,lang]));
+    return !validMapPoint(stop)&&validMapPoint(cached)?{...stop,latitude:cached.latitude,longitude:cached.longitude,name:stop.name||cached.name}:stop;
+  });
+  const filtered=filterDay?all.filter(s=>s.date===filterDay):all;
+  const unresolved=filtered.filter(s=>openMapPlace(s)&&!validMapPoint(s)&&s.placeId);
+  if(unresolved.length){
+    void (async()=>{
+      let recovered=false;
+      for(const stop of unresolved){
+        if(controller.signal.aborted||revision!==mapRevision)return;
+        const key=JSON.stringify([stop.placeId,lang]);
+        if(mapPlaceCache.has(key))continue;
+        try{
+          const p=await provider('maps/place',{id:stop.placeId,lang},controller.signal);
+          if(controller.signal.aborted||revision!==mapRevision)return;
+          if(mapPlaceCache.size>=250)mapPlaceCache.delete(mapPlaceCache.keys().next().value);
+          mapPlaceCache.set(key,validMapPoint(p)?p:null);
+          if(validMapPoint(p))recovered=true;
+        }catch{if(!controller.signal.aborted)mapPlaceCache.set(key,null);}
+      }
+      if(recovered&&revision===mapRevision&&!controller.signal.aborted)updateItineraryLeafletMap(container,stops,location,filterDay);
+    })();
   }
-  const dates=[...new Set(withCoords.map(s=>s.date))].sort();
+  const withCoords=filtered.filter(s=>openMapPlace(s)&&validMapPoint(s));
+  if(!withCoords.length){
+    if(filtered.some(s=>!openMapPlace(s))){mapStatus(container,lang==='ko'?'Google 장소는 Google 지도 길찾기에서 확인하세요.':'View Google places using Google Maps directions.');if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);refreshLeafletSize();return;}
+    if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);
+    mapStatus(container,lang==='ko'?'방문 장소 좌표가 확인되면 경로가 표시됩니다.':'Routes appear when stop coordinates are available.');
+    refreshLeafletSize();return;
+  }
+  const dates=[...new Set(all.map(s=>s.date))].sort();
   const dateColor=new Map(dates.map((d,i)=>[d,mapDayColors[i%mapDayColors.length]]));
   const bounds=[];
-  let prev=null;
-  for(const[idx,stop] of withCoords.entries()){
+  const segments=[];
+  const dayCounts=new Map();
+  for(const [idx,stop] of filtered.entries()){
+    const number=(dayCounts.get(stop.date)||0)+1;
+    dayCounts.set(stop.date,number);
+    if(!openMapPlace(stop)||!validMapPoint(stop))continue;
     const color=dateColor.get(stop.date)??'#555';
     const icon=L.divIcon({
-      html:`<div style="background:${color};color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700;font-size:13px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${idx+1}</div>`,
+      html:'<div style="background:'+color+';color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700;font-size:13px;border:2px solid #fff">'+number+'</div>',
       className:'',iconSize:[26,26],iconAnchor:[13,13],
     });
     const marker=L.marker([stop.latitude,stop.longitude],{icon});
-    marker.bindPopup(`<strong>${stop.name||t('savedPlace')}</strong><br>${stop.date} ${stop.time}`);
-    marker.addTo(leafletMap);
-    leafletLayers.push(marker);
-    bounds.push([stop.latitude,stop.longitude]);
-    if(prev&&prev.date===stop.date){
-      const line=L.polyline([[prev.latitude,prev.longitude],[stop.latitude,stop.longitude]],{color,weight:3,opacity:0.65,dashArray:'6 5'});
-      line.bindTooltip(lang==='ko'?'경로 미확인 (직선)':'Route not verified (straight line)',{sticky:true});
-      line.addTo(leafletMap);leafletLayers.push(line);
-    }
-    prev=stop;
+    const popup=node('div');popup.append(node('strong',stop.name||t('savedPlace')),node('p',stop.date+' '+stop.time));
+    marker.bindPopup(popup).addTo(leafletMap);
+    leafletLayers.push(marker);bounds.push([stop.latitude,stop.longitude]);
+    const prev=filtered[idx-1];
+    if(openMapPlace(prev)&&validMapPoint(prev)&&prev.date===stop.date)segments.push({prev,stop,color});
   }
-  if(bounds.length)leafletMap.fitBounds(bounds,{padding:[24,24]});
+  leafletMap.fitBounds(bounds,{padding:[24,24],maxZoom:15});
+  refreshLeafletSize();
+  mapStatus(container,segments.length?(lang==='ko'?'실제 이동 경로 확인 중…':'Checking actual routes…'):'');
+  void (async()=>{
+    let unavailable=filtered.filter(s=>!openMapPlace(s)||!validMapPoint(s)).length;
+    for(const {prev,stop,color} of segments){
+      if(controller.signal.aborted||revision!==mapRevision)return;
+      let route=null;
+      const mode=stop.mode||current?.data.dayProfiles?.find(day=>day.date===stop.date)?.mode;
+      if(prev.placeId&&stop.placeId&&mode&&stop.transfer){
+        const previewIndex=mapPreviewStops.indexOf(stop);
+        const previewPrev=mapPreviewStops[previewIndex-1];
+        if(previewIndex>0&&previewPrev?.date===stop.date&&previewPrev.placeId===prev.placeId)route=stop.transfer;
+      }
+      if(!routeCoordinates(route)&&prev.placeId&&stop.placeId&&prev.placeId!==stop.placeId&&mode){
+        const key=JSON.stringify([prev.placeId,stop.placeId,mode,lang]);
+        try{
+          if(mapRouteCache.has(key))route=mapRouteCache.get(key);
+          else {
+            route=await provider('maps/route',{origin:prev.placeId,destination:stop.placeId,mode,lang},controller.signal,undefined,22000);
+            if(routeCoordinates(route)){if(mapRouteCache.size>=150)mapRouteCache.delete(mapRouteCache.keys().next().value);mapRouteCache.set(key,route);}
+          }
+        }catch{route=null;}
+      }
+      if(controller.signal.aborted||revision!==mapRevision)return;
+      const points=routeCoordinates(route);
+      if(!points){unavailable++;continue;}
+      const line=L.polyline(points,{color,weight:4,opacity:0.85});
+      const label=node('span',Number.isFinite(route.distanceMeters)&&Number.isFinite(route.seconds)?(route.distanceMeters/1000).toFixed(1)+' km · '+Math.round(route.seconds/60)+' '+t('minutes'):'');
+      line.bindTooltip(label,{sticky:true}).addTo(leafletMap);leafletLayers.push(line);
+    }
+    if(revision===mapRevision)mapStatus(container,unavailable?(lang==='ko'?unavailable+'개 구간의 실제 경로를 확인하지 못했습니다. Google 지도 길찾기를 이용하세요.':unavailable+' route segments unavailable. Use Google Maps directions.'):'');
+  })();
 }
 
 function renderSchedule() {
@@ -1336,6 +1429,9 @@ function renderSchedule() {
   directions.replaceChildren();
   if (!showDirections) setItineraryView('itinerary');
   if (!current) {
+    mapController?.abort();
+    mapRevision++;
+    mapPreviewStops=[];
     timeline.append(translated('p','empty'));
     return;
   }
@@ -1348,7 +1444,7 @@ function renderSchedule() {
     scheduleTitle.textContent=t(scheduleTitle.dataset.text);
     const mapEl=byId('itinerary-map');
     const coords=current.data.location;
-    const hasMapCoords=coords && stops.some(s=>Number.isFinite(s.latitude));
+    const hasMapCoords=validMapPoint(coords) || mapStops(stops).some(s=>validMapPoint(s)||s.placeId);
     mapEl.hidden=!showDirections || !hasMapCoords;
     byId('itinerary-map-caption').hidden=!showDirections || !coords;
     if (!mapEl.hidden) updateItineraryLeafletMap(mapEl,stops,coords,itineraryDay);
@@ -1995,7 +2091,15 @@ const multiDay=initMultiDay({
       .map(input=>[input.value,input.checked])]));
   },
   removeDateStops:date=>stopRowsForDate(date).forEach(row=>row.remove()),
-  onPreview:filterItineraryPreviews,
+  onPreview:visits=>{
+    mapPreviewStops=(visits??[]).map(v=>({date:v.date,time:v.time,name:v.place.name,placeId:v.place.id,latitude:v.place.latitude,longitude:v.place.longitude,mode:v.mode,transfer:v.transfer}));
+    filterItineraryPreviews();
+    if(itineraryView&&current&&navigator.onLine&&!offlineView){
+      const mapEl=byId('itinerary-map');
+      mapEl.hidden=!(validMapPoint(current.data.location)||mapStops(current.data.stops).some(s=>validMapPoint(s)||s.placeId));
+      if(!mapEl.hidden)updateItineraryLeafletMap(mapEl,current.data.stops,current.data.location,itineraryDay);
+    }
+  },
   previewPhoto:itineraryView ? addItineraryPhoto : undefined,
   overlapsVisit:visit=>occupiedForDate(visit.date)?.some(stop=>stop.time<visit.endTime && visit.time<stop.endTime) ?? true,
   accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,
@@ -2029,6 +2133,7 @@ form.addEventListener('submit', async event => {
       ...Object.fromEntries([...row.querySelectorAll('[data-field]')].map(field=>[field.dataset.field,field.value])),
       ...(row.dataset.placeId ? {placeId:row.dataset.placeId} : {}),
       ...(row.dataset.mode ? {mode:row.dataset.mode} : {}),
+      ...(row.dataset.latitude !== undefined && row.dataset.longitude !== undefined ? {latitude:Number(row.dataset.latitude),longitude:Number(row.dataset.longitude)} : {}),
       ...(cost.costAmount.trim() ? {cost:{value:cost.costAmount.trim(),kind:cost.costKind,unit:cost.costUnit,certainty:cost.costCertainty}} : {}),
     };
   });
@@ -2245,7 +2350,7 @@ if (favorite && current?.permission==='owner' && /^[\w-]{1,200}$/.test(favorite)
     if (ids.includes(favorite)) {
       const place=await provider('maps/place',{id:favorite,lang},new AbortController().signal);
       if (place) {
-        addStop({date:current.data.start,time:'',name:place.name,placeId:favorite,notes:''});
+        addStop({date:current.data.start,time:'',name:place.name,placeId:favorite,notes:'',latitude:place.latitude,longitude:place.longitude});
         dirty=true;
         byId('editor').setAttribute('data-expanded','');
         entries.lastElementChild?.querySelector('[data-field=time]')?.focus();
