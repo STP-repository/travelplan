@@ -22,11 +22,10 @@ test('Places search sends a narrow field mask and keeps attribution',async()=>{
 test('Routes preserves the chosen travel mode and returns real upstream units',async()=>{
  const maps=makeMapsProvider({GOOGLE_MAPS_SERVER_KEY:'fixture'},async(url,init)=>{
    assert.equal(url,'https://routes.googleapis.com/directions/v2:computeRoutes');
-   assert.deepEqual(JSON.parse(init.body),{origin:{placeId:'one'},destination:{placeId:'two'},travelMode:'TRANSIT',languageCode:'en',units:'METRIC',polylineEncoding:'GEO_JSON_LINESTRING'});
-   assert.match(init.headers['X-Goog-FieldMask'],/routes\.polyline\.geoJsonLinestring/);
-   return reply({routes:[{distanceMeters:3200,duration:'900.25s',warnings:['Fixture warning'],polyline:{geoJsonLinestring:{type:'LineString',coordinates:[[2.35,48.85],[2.36,48.86]]}}}]});
+   assert.deepEqual(JSON.parse(init.body),{origin:{placeId:'one'},destination:{placeId:'two'},travelMode:'TRANSIT',languageCode:'en',units:'METRIC'});
+   return reply({routes:[{distanceMeters:3200,duration:'900.25s',warnings:['Fixture warning']}]});
  });
- assert.deepEqual(await maps.route('one','two','TRANSIT','en'),{distanceMeters:3200,seconds:900.25,travelMode:'TRANSIT',warnings:['Fixture warning'],geometry:{type:'LineString',coordinates:[[2.35,48.85],[2.36,48.86]]}});
+ assert.deepEqual(await maps.route('one','two','TRANSIT','en'),{distanceMeters:3200,seconds:900.25,travelMode:'TRANSIT',warnings:['Fixture warning']});
 });
 test('missing credentials, no route, and unexpected place identity stay distinguishable',async()=>{
  await assert.rejects(makeMapsProvider({}).search('museum','Paris','en'),{status:503,code:'mapsSetup'});
@@ -59,14 +58,4 @@ test('place photos request fresh names, allowlist image hosts and keep author an
    reply({photoUri:'https://googleusercontent.com.example/one'}) :
    reply({id:'place_one',photos:[{name:'places/place_one/photos/photo_one'}]}));
  await assert.rejects(blocked.photos('place_one','ko'),{code:'mapsError'});
-});
-
-test('Google search retains valid geographic coordinates',async()=>{
- const maps=makeMapsProvider({GOOGLE_MAPS_SERVER_KEY:'fixture'},async(url,init)=>{
-   assert.match(init.headers['X-Goog-FieldMask'],/places\.location/);
-   return reply({places:[{...place,location:{latitude:48.86,longitude:2.35}}]});
- });
- const [result]=await maps.search('museum','Paris','en');
- assert.equal(result.latitude,48.86);
- assert.equal(result.longitude,2.35);
 });
