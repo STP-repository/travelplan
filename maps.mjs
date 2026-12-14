@@ -126,15 +126,17 @@ export function makeMapsProvider(env = process.env, fetcher = fetch) {
     },
     async route(origin, destination, travelMode, languageCode) {
       const result = await request('https://routes.googleapis.com/directions/v2:computeRoutes',
-        'routes.duration,routes.distanceMeters,routes.warnings',{
-          origin:{placeId:origin},destination:{placeId:destination},travelMode,languageCode,units:'METRIC',
+        'routes.duration,routes.distanceMeters,routes.warnings,routes.polyline.geoJsonLinestring',{
+          origin:{placeId:origin},destination:{placeId:destination},travelMode,languageCode,units:'METRIC',polylineEncoding:'GEO_JSON_LINESTRING',
         });
       if (result?.routes !== undefined && !Array.isArray(result.routes)) throw fault(502,'mapsError');
       const route = result?.routes?.[0];
       if (!route) return null;
       if (!Number.isSafeInteger(route.distanceMeters) || route.distanceMeters < 0 ||
           typeof route.duration !== 'string' || !/^\d+(?:\.\d{1,9})?s$/.test(route.duration)) throw fault(502,'mapsError');
+      const geometry=route.polyline?.geoJsonLinestring;
       return {distanceMeters:route.distanceMeters,seconds:Number(route.duration.slice(0,-1)),travelMode,
+        ...(geometry?.type==='LineString' && Array.isArray(geometry.coordinates) ? {geometry}:{}),
         warnings:(Array.isArray(route.warnings) ? route.warnings : []).map(text).filter(Boolean)};
     },
   };
