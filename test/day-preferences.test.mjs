@@ -7,6 +7,23 @@ const rule=(kind,first='',last='',choices=[],fixed=false)=>({kind,first,last,cho
 const day={date:'2099-05-01',first:'08:00',last:'21:00',mode:'WALK',limit:5,style:'culture',preferences:'Accessible',
   slots:{breakfast:rule('select','08:00','10:00',['korean_restaurant','japanese_restaurant'],true),
     morning:rule('free','10:00','11:00'),lunch:rule('skip'),afternoon:rule('select','12:00','17:00',['museum'])}};
+
+test('automatic meal and activity slots reject cross-purpose and untyped places',async()=>{
+ const place={nearby:true,name:'Provider result'};
+ const candidate=(id,types)=>({...place,id,types});
+ const maps={
+   planningSearch:async(_query,_location,_lang,type)=>type==='restaurant'
+     ? [candidate('museum-in-meal',['museum']),candidate('unknown',[]),candidate('diner',['restaurant'])]
+     : [candidate('restaurant-in-activity',['restaurant']),candidate('gallery',['art_gallery'])],
+   route:async()=>({seconds:120,distanceMeters:200,warnings:[]}),
+ };
+ const engine=makePlanner(maps,async()=>({visits:[
+   {time:'09:00',endTime:'10:00',query:'breakfast',slot:'breakfast',choice:''},
+   {time:'11:00',endTime:'12:00',query:'sightseeing',slot:'morning',choice:''},
+ ]}));
+ const {visits}=await engine({...day,profile:{...day,slots:{}},location:{name:'Paris',timezone:'Europe/Paris'},lang:'en',exclude:[]});
+ assert.deepEqual(visits.map(({slot,place})=>[slot,place.id]),[['breakfast','diner'],['morning','gallery']]);
+});
 test('day settings reject cross-category and overlapping reserved windows',()=>{
  assert.deepEqual(parseDayProfile(day,{complete:true}),day);
  const invalid=structuredClone(day);
@@ -44,6 +61,7 @@ test('saved meal and activity choices constrain provider types and preserve free
 });
 
 test('daily stop limits match the recommendation UI',()=>{
- for(const limit of [1,5,6,7,8]) assert.equal(parseDayProfile({...day,limit},{complete:true})?.limit,limit);
+ for(const limit of [1,5]) assert.equal(parseDayProfile({...day,limit},{complete:true})?.limit,limit);
+ for(const limit of [6,7,8]) assert.equal(parseDayProfile({...day,limit},{complete:true})?.limit,5);
  for(const limit of [0,9]) assert.equal(parseDayProfile({...day,limit},{complete:true}),null);
 });

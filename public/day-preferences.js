@@ -1,5 +1,17 @@
 export const slotNames=['breakfast','morning','lunch','afternoon','dinner','evening'];
 export const meals=['breakfast','lunch','dinner'];
+export const recommendationFoods={
+  bbq:['고기구이','Barbecue'],
+  korean_restaurant:['한식','Korean food'],
+  sashimi_restaurant:['회','Sashimi'],
+  seafood_restaurant:['해산물','Seafood'],
+  japanese_restaurant:['일식','Japanese food'],
+  chinese_restaurant:['중식','Chinese food'],
+};
+export const parseRecommendationFoods=value=>Array.isArray(value) &&
+  value.length<=Object.keys(recommendationFoods).length &&
+  value.every(item=>typeof item==='string' && Object.hasOwn(recommendationFoods,item))
+  ? [...new Set(value)] : null;
 
 // R14.1 — food categories (all existing keys preserved for backward compatibility)
 export const nutrition={
@@ -26,7 +38,8 @@ export const nutrition={
   fusion_restaurant:['퓨전','Fusion restaurant'],
   // R14.1 — dish type
   bbq:['고기구이','BBQ/Grill'],
-  sushi_restaurant:['회·초밥','Sushi restaurant'],
+  sushi_restaurant:['초밥','Sushi restaurant'],
+  sashimi_restaurant:['회','Sashimi restaurant'],
   soup_restaurant:['국밥·탕','Soup restaurant'],
   noodle_restaurant:['면 요리','Noodle restaurant'],
   jjigae_restaurant:['찌개·전골','Korean stew'],
@@ -116,7 +129,7 @@ export const activities={
 // R14.3 — hierarchical group definitions for UI (expand/collapse, search, reset)
 export const nutritionGroups=[
   {id:'cuisine',label:['요리 유형','Cuisine'],keys:['local_food','korean_restaurant','japanese_restaurant','chinese_restaurant','italian_restaurant','french_restaurant','western_restaurant','southeast_asian_restaurant','indian_restaurant','thai_restaurant','vietnamese_restaurant','middle_eastern_restaurant','european_restaurant','latin_restaurant','fusion_restaurant']},
-  {id:'dish',label:['메뉴 종류','Dish type'],keys:['bbq','seafood_restaurant','sushi_restaurant','soup_restaurant','noodle_restaurant','jjigae_restaurant','steak_restaurant','pasta_restaurant','pizza_restaurant','buffet_restaurant','street_food','local_specialty_restaurant']},
+  {id:'dish',label:['메뉴 종류','Dish type'],keys:['bbq','seafood_restaurant','sashimi_restaurant','sushi_restaurant','soup_restaurant','noodle_restaurant','jjigae_restaurant','steak_restaurant','pasta_restaurant','pizza_restaurant','buffet_restaurant','street_food','local_specialty_restaurant']},
   {id:'type',label:['식당 유형','Restaurant type'],keys:['local_dining','famous_restaurant','hidden_gem_restaurant','old_restaurant','budget_restaurant','fine_dining','market_restaurant','michelin_restaurant','view_restaurant']},
   {id:'cafe',label:['카페·디저트','Café & dessert'],keys:['bakery','traditional_teahouse','ocean_view_cafe','atmosphere_cafe','famous_local_cafe']},
   {id:'special',label:['특별 조건','Special options'],keys:['breakfast_restaurant','vegetarian_restaurant']},
@@ -180,5 +193,5 @@ export function parseDayProfile(profile,{complete=false}={}) {
   windows.sort((a,b)=>a.first.localeCompare(b.first));
   if (complete && windows.some((rule,index)=>index && windows[index-1].last>rule.first)) return null;
   return {date:profile.date,first:profile.first,last:profile.last,mode:profile.mode,style:profile.style,
-    limit:profile.limit,preferences:profile.preferences,slots};
+    limit:Math.min(profile.limit,5),preferences:profile.preferences,slots};
 }

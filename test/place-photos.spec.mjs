@@ -25,7 +25,7 @@ test('place details and photo gallery load on demand and show attribution and br
    contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXecAAAAASUVORK5CYII=','base64'),
  }));
  await page.route('https://lh3.googleusercontent.com/fixture-failure',route=>route.fulfill({status:404}));
- await page.goto('/#'+new URLSearchParams({id:saved.id,key:saved.key}));
+ await page.goto('/planner#'+new URLSearchParams({id:saved.id,key:saved.key}));
  await page.getByRole('button',{name:'Look up place details'}).click();
  await expect(page.getByText('Regular opening hours')).toBeVisible();
  await expect(page.getByText('Paid parking lot')).toBeVisible();

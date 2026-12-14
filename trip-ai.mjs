@@ -14,7 +14,7 @@ export function makeTripAI(env=process.env,fetcher=fetch) {
     pending++;
     try {
       const upstream=await fetcher('https://api.openai.com/v1/responses',{
-        method:'POST',redirect:'error',signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(18000)]) : AbortSignal.timeout(18000),
+        method:'POST',redirect:'follow',signal:signal ? AbortSignal.any([signal,AbortSignal.timeout(18000)]) : AbortSignal.timeout(18000),
         headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
         body:JSON.stringify({
           model,store:false,max_output_tokens:1500,

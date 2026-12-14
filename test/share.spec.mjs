@@ -4,9 +4,10 @@ test('owner, viewer, snapshot and editor in separate browser sessions', async ({
   const owner = await browser.newContext({baseURL,viewport:{width:1366,height:768},locale:'en'});
   const mobile = await browser.newContext({baseURL,viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'en'});
   const editor = await browser.newContext({baseURL,viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'ko'});
+  await Promise.all([owner,mobile].map(context=>context.addInitScript(()=>localStorage.setItem('trip-language','en'))));
   try {
     const page = await owner.newPage();
-    await page.goto('/');
+    await page.goto('/planner');
     await page.locator('[name=destination]').fill('서울 Seoul');
     await page.locator('[name=start]').fill('2027-11-01');
     await page.locator('[name=end]').fill('2027-11-02');
@@ -24,11 +25,17 @@ test('owner, viewer, snapshot and editor in separate browser sessions', async ({
     const live = await link('view');
     const snapshot = await link('snapshot');
     const invite = await link('edit');
+    for (const href of [live,snapshot,invite]) expect(new URL(href).pathname).toBe('/planner');
     expect(new Set([live,snapshot,invite]).size).toBe(3);
     const viewer = await mobile.newPage();
     await viewer.goto(live);
     await expect(viewer.getByRole('status')).toHaveText('This link grants view access.');
     await expect(viewer.getByRole('heading',{name:'Edit itinerary'})).toBeHidden();
+    const legacy = new URL(live);
+    legacy.pathname = '/';
+    await viewer.goto(legacy.href);
+    await expect(viewer).toHaveURL(live);
+    await expect(viewer.locator('#timeline h3')).toHaveText('서울 Seoul');
     const frozen = await mobile.newPage();
     await frozen.goto(snapshot);
     await expect(frozen.locator('#timeline h3')).toHaveText('서울 Seoul');

@@ -46,11 +46,12 @@ test('only in-area unique places with open hours and sufficient transfers appear
    ]};
  });
  const result=await engine(input);
- assert.deepEqual(result.visits.map(item=>item.place.id),['museum','park']);
+ assert.deepEqual(result.visits.map(item=>item.place.id),['museum','bakery','park']);
  assert.equal(result.visits[1].transfer.seconds,450);
  assert.equal(result.visits[1].mode,'WALK');
  assert.equal(result.visits[0].place.regular,undefined);
- assert.deepEqual(routes,[['museum','far','WALK'],['museum','park','WALK']]);
+ assert.equal(result.visits[1].hours,'unknown');
+ assert.deepEqual(routes,[['museum','bakery','WALK'],['bakery','far','WALK'],['bakery','park','WALK']]);
  assert.deepEqual(result.warnings.map(item=>item.key),['draftInvalidSlot','draftNoHours']);
 });
 test('missing route does not produce an invented route or put the next place in the draft',async()=>{
@@ -60,4 +61,39 @@ test('missing route does not produce an invented route or put the next place in 
  const result=await engine(input);
  assert.deepEqual(result.visits.map(item=>item.place.id),['museum']);
  assert.deepEqual(result.warnings,[{key:'draftNoTransfer',time:'11:00'}]);
+});
+
+test('filling an itinerary gap excludes overlaps and checks both neighboring journeys',async()=>{
+ const occupied=[
+  {time:'09:00',endTime:'10:00',placeId:'reserved'},
+  {time:'13:00',endTime:'14:00',placeId:'fixed'},
+ ];
+ const routes=[];
+ const engine=makePlanner({
+  planningSearch:async query=>query==='museum'?[venue('slow'),venue('close')]:[venue(query)],
+  route:async(from,to)=>{
+   routes.push([from,to]);
+   return {seconds:from==='slow'?7200:900,distanceMeters:450};
+  },
+ },async({input:prompt})=>{
+  assert.deepEqual(prompt.availableWindows,[{first:'10:00',last:'13:00'},{first:'14:00',last:'17:00'}]);
+  return {visits:[
+   {time:'09:30',endTime:'10:15',query:'overlap'},
+   {time:'11:00',endTime:'12:00',query:'museum'},
+  ]};
+ });
+ const result=await engine({...input,occupied});
+ assert.deepEqual(result.visits.map(visit=>visit.place.id),['close']);
+ assert.deepEqual(result.warnings,[{key:'draftOccupied',time:'09:30'}]);
+ assert.deepEqual(routes,[['reserved','slow'],['slow','fixed'],['reserved','close'],['close','fixed']]);
+});
+
+test('known closed venues do not become unconfirmed visits when there is no open candidate',async()=>{
+ const regular=Array.from({length:7},(_,day)=>({open:point(day,12),close:point(day,14)}));
+ const engine=makePlanner({planningSearch:async()=>[venue('closed',{regular})]},async()=>({visits:[
+   {time:'09:00',endTime:'10:00',query:'closed venue'},
+ ]}));
+ const result=await engine(input);
+ assert.deepEqual(result.visits,[]);
+ assert.deepEqual(result.warnings,[{key:'draftNoHours',time:'09:00'}]);
 });

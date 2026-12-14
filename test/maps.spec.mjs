@@ -15,7 +15,7 @@ test('link place identifiers, load fresh details and calculate an inter-stop rou
  await page.route('https://www.google.com/maps/embed/v1/directions?*',route=>route.fulfill({
    body:'Controlled map frame',contentType:'text/html',
  }));
- await page.goto('/');
+ await page.goto('/planner');
  await page.locator('[name=destination]').fill('Paris');
  await page.locator('[name=start]').fill('2027-11-01');
  await page.locator('[name=end]').fill('2027-11-01');
@@ -50,6 +50,12 @@ test('link place identifiers, load fresh details and calculate an inter-stop rou
  await expect(frame).toHaveCount(0);
  const link=first.locator('.route-panel a');
  await expect(link).toHaveAttribute('href',/origin_place_id=place_a.*travelmode=walking/);
+ await page.getByRole('button',{name:'Map',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Trip directions'})).toBeVisible();
+ await expect(page.locator('#directions-stops a').first()).toHaveAttribute('href',/destination_place_id=place_a/);
+ await expect(first).toBeHidden();
+ await page.getByRole('button',{name:'Itinerary',exact:true}).click();
+ await expect(first).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('places-en.png'),fullPage:true});
  await page.locator('#language').click();

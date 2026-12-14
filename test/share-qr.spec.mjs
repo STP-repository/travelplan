@@ -6,7 +6,7 @@ test('decode a share QR, open it in a separate session and manage permissions af
  test.setTimeout(40000);
  await page.setViewportSize({width:390,height:844});
  await page.addInitScript(()=>localStorage.setItem('trip-language','en'));
- await page.goto('/');
+ await page.goto('/planner');
  await page.locator('[name=destination]').fill('Seoul');
  await page.locator('[name=start]').fill('2027-06-01');
  await page.locator('[name=end]').fill('2027-06-02');
@@ -27,6 +27,7 @@ test('decode a share QR, open it in a separate session and manage permissions af
  expect((await file).suggestedFilename()).toBe('world-trip-share.png');
  await page.screenshot({path:info.outputPath('share-qr-en.png'),fullPage:true});
  const recipient=await browser.newContext({baseURL,viewport:{width:390,height:844},locale:'en'});
+ await recipient.addInitScript(()=>localStorage.setItem('trip-language','en'));
  try {
    const visitor=await recipient.newPage();
    await visitor.goto(decoded.data);

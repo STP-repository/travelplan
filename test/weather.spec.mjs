@@ -16,7 +16,7 @@ for (const width of [320,1440]) {
           wind_gusts_10m:6,visibility:10000,uv_index:2}],
       }}));
     }
-    await page.goto('/');
+    await page.goto('/planner');
     await page.getByLabel('여행지',{exact:true}).fill('서울');
     await page.locator('#search-destination').click();
     await page.locator('#destination-results button').filter({hasText:'Asia/Seoul'}).first().click();

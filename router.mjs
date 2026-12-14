@@ -72,7 +72,8 @@ function itinerary(body) {
         typeof stop.notes !== 'string' || stop.notes.length > 2000) throw fault(400, 'invalid');
     const cost=parseCost(stop.cost);
     if(cost && !budget) throw fault(400,'budgetInvalid');
-    const lat=Number(stop.latitude),lon=Number(stop.longitude);
+    const lat=stop.latitude!==undefined&&stop.latitude!==''?Number(stop.latitude):NaN;
+    const lon=stop.longitude!==undefined&&stop.longitude!==''?Number(stop.longitude):NaN;
     const hasCoords=Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
     return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}), ...(hasCoords?{latitude:lat,longitude:lon}:{}) };
   });
@@ -328,7 +329,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         if (!body.date || !date(body.date) || !planTime(first) || !planTime(last) || first>=last ||
             !string(location?.name,120) || !coordinate(location.latitude,90) || !coordinate(location.longitude,180) ||
             !validZone(location.timezone) || !travelModes.includes(mode) || !['ko','en'].includes(lang) ||
-            typeof preferences!=='string' || preferences.length>1200 || !Number.isInteger(limit) || limit<1 || limit>8 ||
+            typeof preferences!=='string' || preferences.length>1200 || !Number.isInteger(limit) || limit<1 || limit>5 ||
             !Array.isArray(exclude) || exclude.length>2000 || exclude.some(value=>!placeId(value))) throw fault(400,'draftInput');
         const today=new Intl.DateTimeFormat('sv-SE',{timeZone:location.timezone}).format(new Date());
         if (body.date<today) throw fault(400,'draftInput');
@@ -478,6 +479,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
       }
       const asset = publicFiles[pathname];
       if (req.method === 'GET' && Object.hasOwn(publicFiles, pathname)) {
+        if (asset[0]==='planner.html') res.setHeader('Referrer-Policy','strict-origin');
         const data = await readAsset(asset[0]);
         const ct = asset[1].startsWith('image/') ? asset[1] : asset[1] + '; charset=utf-8';
         res.writeHead(200, { 'Content-Type': ct, ...(privateAccess ? {'Cache-Control':'no-store'} : {}) });

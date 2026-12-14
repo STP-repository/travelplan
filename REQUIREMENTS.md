@@ -1,5 +1,21 @@
 # WORLD TRIP AI — 최종 통합 요구사항
 
+## DH TRAVEL 추가 개발 계약
+
+[통합 개발 지시서 제1–40장](docs/DH_TRAVEL_DEVELOPMENT_DIRECTIVE_KO.md)과 [추천 분류 제41장](docs/DH_TRAVEL_CHAPTER_41_KO.md)을 기존 요구사항과 함께 적용한다. 새 지시서의 각 장은 `D01–D40`, 제41장의 각 절은 `D41.1–D41.13`으로 추적한다. 지시서 원문이 상세 합격 조건이다.
+
+| ID | 구현 또는 확인할 영역 | 주요 연결 파일 |
+|---|---|---|
+| D01–D05 | 인수, 기준점, 오류 복구 | PROGRESS.md, TEST_RESULTS.md, worker.mjs |
+| D06–D14 | 추천 방식, 개인화, 조건, 동적 검색 및 평가 | public/home.js, request-analysis.mjs, suggestions.mjs, github-store.mjs |
+| D15–D16 | 실제 사진 자동 검색 및 장소 상세·영상 | candidate-photos.mjs, osm.mjs, maps.mjs, youtube.mjs |
+| D17–D20 | 전체 일정, 날짜·시간, 지도, 부분 재추천 | planner.mjs, public/multi-day.js, public/app.js |
+| D21–D24 | 백패킹, 예약 잔여, 날씨, 경비 | backpacking.mjs, camping-official.mjs, weather-monitor.mjs, budget.mjs |
+| D25–D29 | UI·일정 결과·현지화·계정·공유·오프라인·PDF | public/, router.mjs, github-store.mjs |
+| D30–D32 | 성능, 공급자, 오류 | request-timing.mjs, PERFORMANCE_REPORT.md, API_SETUP.md |
+| D33–D40 | 브라우저·이미지·운영 검수 및 최종 판정 | ACCEPTANCE.md, TEST_RESULTS.md, UI_QA_REPORT.md |
+| D41.1–D41.13 | 추천 의도, 공급자 유형, 후보 검증, 일정과 표시 분리 | recommendation-purpose.mjs, suggestions.mjs, planner.mjs, osm.mjs, backpacking.mjs, public/home.js |
+
 ROCKPIN.AI의 편리한 사용 흐름을 참고하되 디자인·소스·브랜드를 복제하지 않는 독립 웹 서비스. 한국어/영어, PC/모바일, 대한민국 전국 및 전 세계 검색 가능 지역을 하나의 주소에서 지원한다. 실제 여행지 추천부터 여행 종료까지 기상 변화에 대응한다. 아래 모든 ID는 필수이며 데이터 공급 범위 밖의 정보는 미확인으로 표시한다. 지역별 데이터 품질이나 모든 세계 지역의 경로·예약 제공을 보장한다고 표시하지 않는다.
 
 ## R01 — 시작 및 입력

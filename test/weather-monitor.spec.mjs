@@ -15,7 +15,7 @@ test('configure a scheduled weather check and show a saved summary',async({page,
  });
  await page.setViewportSize({width:390,height:844});
  await page.addInitScript(()=>localStorage.setItem('trip-language','ko'));
- await page.goto('/#'+new URLSearchParams({id,key}));
+ await page.goto('/planner#'+new URLSearchParams({id,key}));
  await page.locator('#watch-interval').selectOption('6');
  await page.getByRole('button',{name:'재확인 설정 저장'}).click();
  await expect(page.locator('#weather-watch-status')).toContainText('45 %');

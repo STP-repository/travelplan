@@ -35,7 +35,7 @@ export function makeRateProvider(fetcher=fetch) {
     if(pending.size>=6) throw fault(429,'rateError');
     const work=(async()=>{
       try {
-        const response=await fetcher('https://api.frankfurter.dev/v2/rate/'+key,{signal:AbortSignal.timeout(5000),redirect:'error'});
+        const response=await fetcher('https://api.frankfurter.dev/v2/rate/'+key,{signal:AbortSignal.timeout(5000),redirect:'follow'});
         if(!response.ok) throw fault(502,'rateError');
         const data=await response.json();
         if(data.base!==base || data.quote!==quote || !Number.isFinite(data.rate) || data.rate<=0 ||

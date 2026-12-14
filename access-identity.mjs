@@ -15,7 +15,7 @@ export function makeAccessIdentity(env,fetcher=fetch,clock=Date.now) {
   async function fetchKeys(){
     if(!pending)pending=(async()=>{
       try{
-        const response=await fetcher(issuer+'/cdn-cgi/access/certs',{signal:AbortSignal.timeout(5000),redirect:'error'});
+        const response=await fetcher(issuer+'/cdn-cgi/access/certs',{signal:AbortSignal.timeout(5000),redirect:'follow'});
         if(!response.ok)throw new Error();
         const result=await response.json();
         if(!Array.isArray(result.keys))throw new Error();

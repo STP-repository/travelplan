@@ -74,6 +74,7 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
             'For each city, supply 4–6 distinct photoTopics as exact Wikipedia article titles. Prefer titles in the requested language, but use established English titles if no localized titles exist. For a food-focused trip choose photoKind food and name regional dishes allowed by the dietary requirements, not meal kits, generic groceries, recipes, or restaurant chains. For sightseeing or other trips choose photoKind attraction and name nearby landmarks. Do not include URLs.',
             'If origin is provided, consider accessibility from that city. Do not make claims about live prices, transport schedules, opening hours or safety. Do not include markdown or URLs.',
             ...(input.purpose?.primary==='food' && !input.backpacking ? [
+              'For broad food trips, diversify across regions and consider smaller cities with established local dishes. Do not routinely return the same famous cities. A specified destination or region takes precedence.',
               'PURPOSE: food and dining trip. ONLY recommend cities genuinely well-known for food, local cuisine, or specific dishes matching the request. photoKind MUST be "food" for every entry. photoTopics MUST only be specific local dish names or food types — never tourist sights, parks, or general venue categories.',
               ...(input.purpose.foodTypes?.length ? [`Required food types: ${input.purpose.foodTypes.join(', ')}. Only suggest cities where these specific foods are genuinely local specialties or widely available.`] : []),
             ] : []),
@@ -203,12 +204,12 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       const campingStarted=performance.now();
       const facilities=input.backpacking ? checkBackpacking(backpackingProvider,item.location,input.lang,input.backpacking,officialCamping)
         .finally(()=>timing?.mark('camp_facilities',campingStarted)) : undefined;
-      const proof=input.purpose && verifyPurposePlaces(placesProvider,item.location,input.lang,input.purpose)
+      const proof=input.purpose && !input.backpacking && verifyPurposePlaces(placesProvider,item.location,input.lang,input.purpose)
         .catch(error=>({error}));
       const [summary,backpacking,placesByPurpose]=await Promise.all([forecast,facilities,proof]);
       if (placesByPurpose?.error) return {placeLookupError:placesByPurpose.error};
-      if (input.purpose?.primary==='backpacking' && backpacking?.status!=='found') {
-        return backpacking?.unverifiedSites?.length ? {campingNote:{location:item.location,backpacking}} : null;
+      if (input.backpacking && backpacking?.status!=='found') {
+        return {campingNote:{location:item.location,backpacking}};
       }
       if (placesByPurpose && Object.hasOwn(placesByPurpose,input.purpose.primary) && !placesByPurpose[input.purpose.primary].length) return null;
       return {...item,forecast:summary,...(backpacking?{backpacking}:{}),
@@ -229,6 +230,7 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       exclude:[...input.exclude,...attemptedCities.map(city=>city.name)],
       excludeLocationIds:[...(input.excludeLocationIds ?? []),...attemptedCities.map(city=>city.id)],
     },signal,timing,true);
-    return retried.campingNotes || !result.campingNotes ? retried : {...retried,campingNotes:result.campingNotes};
+    const campingNotes=[...(result.campingNotes ?? []),...(retried.campingNotes ?? [])];
+    return campingNotes.length ? {...retried,campingNotes} : retried;
   };
 }

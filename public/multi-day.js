@@ -209,7 +209,7 @@ export function initMultiDay(ui) {
     labelInput(settings,'multiStyle','select',day.style,value=>{day.style=value;saveDate();},
       [['',t('multiRule_auto')],...Object.entries(dayStyles).map(([id,labels])=>[id,labelled(labels)])]);
     const count=labelInput(settings,'draftMaximum','number',day.limit||'',value=>{day.limit=Number(value);saveDate();});
-    count.min='1';count.max='8';
+    count.min='1';count.max='5';
     const notes=labelInput(settings,'draftPreferences','textarea',day.preferences,value=>{day.preferences=value;saveDate();});
     notes.maxLength=1200;
     const controls=node('div');

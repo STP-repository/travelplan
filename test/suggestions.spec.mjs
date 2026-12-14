@@ -12,7 +12,7 @@ test('automatic and custom suggestions respect scope, retain preferences and tra
      id:city==='Busan'?1:2,name:city,region:'대한민국',latitude:35,longitude:128,timezone:'Asia/Seoul',
    },reason:'도보 여행 아이디어'}],incomplete:false}});
  });
- await page.goto('/');
+ await page.goto('/planner');
  await page.locator('[name=start]').fill('2027-11-01');
  await page.locator('[name=end]').fill('2027-11-02');
  await page.getByText('AI 여행지 후보 찾기',{exact:true}).click();

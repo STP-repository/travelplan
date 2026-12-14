@@ -39,7 +39,7 @@ test('show rain alternatives and approve or undo without changing protected visi
  });
  await page.setViewportSize({width:390,height:844});
  await page.addInitScript(()=>localStorage.setItem('trip-language','ko'));
- await page.goto('/#'+new URLSearchParams({id:created.id,key:created.key}));
+ await page.goto('/planner#'+new URLSearchParams({id:created.id,key:created.key}));
  await expect(page.locator('.swap-box')).toHaveCount(1);
  await expect(page.locator('.stop').first()).toContainText('예약');
  await page.locator('.swap-box summary').click();

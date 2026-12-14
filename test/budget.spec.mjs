@@ -9,7 +9,7 @@ test('travel expense calculation, missing costs and exchange reference',async({p
    expect(query.get('quote')).toBe('KRW');
    return route.fulfill({json:{date:'2027-10-31',base:'EUR',quote:'KRW',rate:1500}});
  });
- await page.goto('/');
+ await page.goto('/planner');
  await page.locator('[name=destination]').fill('Paris');
  await page.locator('[name=start]').fill('2027-11-01');
  await page.locator('[name=end]').fill('2027-11-01');

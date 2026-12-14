@@ -22,7 +22,7 @@ function distance(a,b) {
 }
 
 export async function checkBackpacking(provider,center,lang,options,officialCamping) {
-  const official=officialCamping ? await officialCamping(center,lang) : [];
+  const official=officialCamping ? await officialCamping(center,lang,options) : [];
   const verified=official.filter(site=>(options.focus!=='island' || site.islandVerified===true) &&
     (!options.toilet || site.toilets==='yes') &&
     (options.kind!=='autocamp' || (site.vehicleVerified===true &&

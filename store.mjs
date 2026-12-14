@@ -14,6 +14,9 @@ export function openStore(path) {
     CREATE TABLE IF NOT EXISTS trips (
       id TEXT PRIMARY KEY, owner TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS favorites (
+      account TEXT NOT NULL, place TEXT NOT NULL, PRIMARY KEY(account,place)
+    );
   `);
   // R09 — add account column if not present (safe migration)
   const cols=db.prepare('PRAGMA table_info(trips)').all();
@@ -70,6 +73,28 @@ export function openStore(path) {
       if (!account) throw fault(401, 'privateRequired');
       return db.prepare('SELECT id,data FROM trips WHERE account=? ORDER BY rowid DESC LIMIT 200').all(account)
         .map(row => { const d=JSON.parse(row.data); return {id:row.id,destination:d.destination,start:d.start,end:d.end}; });
+    },
+    readAccountTravelPreferences(account) {
+      if (!account) return [];
+      return db.prepare('SELECT data FROM trips WHERE account=? ORDER BY rowid DESC LIMIT 100').all(account)
+        .map(row=>JSON.parse(row.data)).flatMap(data=>data.stops?.length && data.travelPreferences?[data.travelPreferences]:[]);
+    },
+    listFavorites(account) {
+      if (!account) throw fault(401,'privateRequired');
+      return db.prepare('SELECT place FROM favorites WHERE account=? ORDER BY rowid DESC').all(account).map(row=>row.place);
+    },
+    setFavorite(account,placeId,saved) {
+      if (!account) throw fault(401,'privateRequired');
+      if (saved) {
+        const existing=db.prepare('SELECT 1 FROM favorites WHERE account=? AND place=?').get(account,placeId);
+        if (!existing && db.prepare('SELECT count(*) AS count FROM favorites WHERE account=?').get(account).count>=200) {
+          throw fault(400,'favoritesLimit');
+        }
+        db.prepare('INSERT OR IGNORE INTO favorites(account,place) VALUES (?,?)').run(account,placeId);
+      } else {
+        db.prepare('DELETE FROM favorites WHERE account=? AND place=?').run(account,placeId);
+      }
+      return {saved};
     },
     deleteTrip(id, key) {
       const { permission } = access(id, key);

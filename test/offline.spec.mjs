@@ -3,9 +3,10 @@ import { expect, test } from '@playwright/test';
 test('opt-in offline copy reopens, then refreshes from the server after reconnect', async ({browser,baseURL},info) => {
   const ctx = await browser.newContext({baseURL,viewport:{width:390,height:844},locale:'en'});
   const privateContext = await browser.newContext({baseURL,locale:'en'});
+  await Promise.all([ctx,privateContext].map(context=>context.addInitScript(()=>localStorage.setItem('trip-language','en'))));
   try {
     const page = await ctx.newPage();
-    await page.goto('/');
+    await page.goto('/planner');
     await page.locator('[name=destination]').fill('Seoul');
     await page.locator('[name=start]').fill('2027-01-01');
     await page.locator('[name=end]').fill('2027-01-02');

@@ -40,17 +40,14 @@ const L = {
     autoTypeOverseas:'해외여행',autoTypeOverseasSub:'항공·교통·환율 포함 해외 추천',
     autoTypeCamping:'캠핑 추천',autoTypeCampingSub:'오토캠핑·백패킹 AI 추천',
     autoTypeBack:'← 여행 유형 변경',
-    campTypeTitle:'캠핑 유형을 선택하세요',
-    campTypeAuto:'오토캠핑',campTypeAutoSub:'차량 접근 · 편의시설 추천',
-    campTypeBackpacking:'백패킹',campTypeBackpackingSub:'야영지·섬·뚜벅이 경로',
-    campTypeBack:'← 캠핑 유형 변경',
     campingViewTitle:'전망',campingMoodTitle:'분위기',
     formBack:'← 처음으로',
     peopleLabelAuto:'인원',
     mode1title:'조건 선택 맞춤 추천', mode1sub:'취향과 교통수단을 선택하기',
     mode2title:'목적지 직접 입력', mode2sub:'가고 싶은 여행지가 정해졌다면',
     mode3title:'AI에게 여행 이야기하기',mode3sub:'문장을 분석해 여행 조건을 채우기',
-    mode4title:'백패킹·캠핑',mode4sub:'야영장, 섬, 편의시설과 이동 방식',
+    mode4title:'백패킹',mode4sub:'야영장, 섬, 편의시설과 이동 방식',
+    mode5title:'오토캠핑',mode5sub:'차량 이용 캠핑장과 시설 찾기',
     wizardStages:['기본 정보','여행 조건','최종 확인'],wizardPrev:'이전',wizardNext:'다음',wizardSkip:'AI 자동 / 건너뛰기',
     analyze:'AI로 조건 분석',analyzing:'여행 문장을 분석하고 있습니다…',analysisReady:'분석 결과를 확인하거나 수정하세요. 문장에 날짜가 없으면 직접 지정해 주세요.',
     analysisMissing:'여행 요청을 먼저 입력해 주세요.',
@@ -141,17 +138,14 @@ const L = {
     autoTypeOverseas:'International',autoTypeOverseasSub:'Destinations, flights and exchange rates',
     autoTypeCamping:'Camping',autoTypeCampingSub:'Auto-camping and backpacking AI picks',
     autoTypeBack:'← Change trip type',
-    campTypeTitle:'Choose your camping type',
-    campTypeAuto:'Auto-camping',campTypeAutoSub:'Vehicle access, facilities, recommendations',
-    campTypeBackpacking:'Backpacking',campTypeBackpackingSub:'Campsites, islands, walking routes',
-    campTypeBack:'← Change camping type',
     campingViewTitle:'View',campingMoodTitle:'Atmosphere',
     formBack:'← Back to home',
     peopleLabelAuto:'Travelers',
     mode1title:'Custom recommendations', mode1sub:'Choose your preferences',
     mode2title:'Enter a destination', mode2sub:'I already know where to go',
     mode3title:'Describe your trip to AI',mode3sub:'Turn your description into travel preferences',
-    mode4title:'Backpacking and camping',mode4sub:'Campsites, islands, facilities and transport',
+    mode4title:'Backpacking',mode4sub:'Campsites, islands, facilities and transport',
+    mode5title:'Car camping',mode5sub:'Find drive-in campsites and facilities',
     wizardStages:['Trip basics','Travel preferences','Review'],wizardPrev:'Back',wizardNext:'Next',wizardSkip:'Let AI decide / Skip',
     analyze:'Analyze my trip with AI',analyzing:'Analyzing your trip description…',analysisReady:'Review or edit the extracted details. Enter dates if your description did not specify them.',
     analysisMissing:'Describe your trip first.',
@@ -320,17 +314,13 @@ async function renderFavoritePage() {
 
 // ── Mode switching ─────────────────────────────────────────────────
 function selectTravelType(type) {
-  autoTravelType = type;
-  autoCampType = null;
+  const isCamp=type==='autocamp' || type==='backpacking';
+  autoTravelType = isCamp?'camping':type;
+  autoCampType = isCamp?type:null;
   if (type === 'domestic') document.querySelector('.scope-rb[value="korea"]').checked=true;
   else if (type === 'overseas') document.querySelector('.scope-rb[value="overseas"]').checked=true;
-  else if (type === 'camping') document.querySelector('.scope-rb[value="korea"]').checked=true;
+  else if (isCamp) document.querySelector('.scope-rb[value="korea"]').checked=true;
   else document.querySelector('.scope-rb[value="global"]').checked=true;
-  renderWizard();
-}
-
-function selectCampType(type) {
-  autoCampType = type;
   renderWizard();
 }
 
@@ -361,7 +351,6 @@ function renderWizard() {
   // Mode 0 — 여행 유형 미선택: 타입 선택 화면
   if (mode===0 && autoTravelType===null) {
     autoSelect.style.display='';
-    byId('camp-type-select').style.display='none';
     byId('form-title').style.display='none';
     byId('wizard-heading').hidden=true;
     byId('wizard-actions').hidden=true;
@@ -382,35 +371,9 @@ function renderWizard() {
     return;
   }
 
-  // Mode 0 캠핑 — 캠핑 유형 미선택: 오토캠핑/백패킹 선택 화면
-  if (mode===0 && autoTravelType==='camping' && autoCampType===null) {
-    autoSelect.style.display='none';
-    byId('camp-type-select').style.display='';
-    byId('camp-type-title').textContent=t('campTypeTitle');
-    byId('form-title').style.display='none';
-    byId('wizard-heading').hidden=true;
-    byId('wizard-actions').hidden=true;
-    byId('dest-row').style.display='none';
-    byId('date-row').style.display='none';
-    byId('origin-row').style.display='none';
-    byId('scope-row').style.display='none';
-    byId('people-row').style.display='none';
-    byId('style-row').style.display='none';
-    byId('prefs-row').style.display='none';
-    byId('backpack-row').hidden=true;
-    byId('camping-row').hidden=true;
-    byId('narrative-actions').hidden=true;
-    byId('wizard-review').hidden=true;
-    byId('generate-btn').hidden=true;
-    document.querySelector('.checkline').style.display='none';
-    byId('form-back-btn').textContent=t('autoTypeBack');
-    return;
-  }
-
   // Mode 0 — 여행 유형 선택 완료: 간소화된 폼
   if (mode===0) {
     autoSelect.style.display='none';
-    byId('camp-type-select').style.display='none';
     byId('form-title').style.display='';
     byId('wizard-heading').hidden=true;
     byId('wizard-actions').hidden=true;
@@ -437,18 +400,17 @@ function renderWizard() {
     byId('generate-btn').hidden=false;
     byId('generate-btn').textContent=t('btnAI');
     document.querySelector('.checkline').style.display='';
-    byId('form-back-btn').textContent=autoTravelType==='camping' ? t('campTypeBack') : t('autoTypeBack');
+    byId('form-back-btn').textContent=t('autoTypeBack');
     return;
   }
 
   // 기존 모드(1,2,3,4) 처리
   autoSelect.style.display='none';
-  byId('camp-type-select').style.display='none';
   byId('form-title').style.display='';
   byId('people-row').style.display='none';
   document.querySelector('.checkline').style.display='';
   byId('form-back-btn').textContent=t('formBack');
-  const wizard=[1,3,4].includes(mode);
+  const wizard=[1,3,4,5].includes(mode);
   const basic=!wizard || step===(mode===3?1:0);
   const conditions=!wizard || step===(mode===3?0:1);
   byId('wizard-heading').hidden=!wizard;
@@ -466,7 +428,7 @@ function renderWizard() {
   byId('style-row').style.display=conditions && mode!==2?'':'none';
   byId('prefs-row').style.display=conditions && mode!==2?'':'none';
   byId('backpack-row').hidden=!conditions || mode!==4;
-  byId('camping-row').hidden=true;
+  byId('camping-row').hidden=!conditions || mode!==5;
   byId('backpack-enabled').closest('label').hidden=mode===4;
   byId('backpack-options').hidden=mode!==4 && !byId('backpack-enabled').checked;
   byId('narrative-actions').hidden=mode!==3 || !conditions;
@@ -487,8 +449,49 @@ function renderWizard() {
   }
 }
 
-function moveWizard(delta) {
+let narrativeDateText='';
+let narrativeDateValues={};
+
+function applyNarrativeDates(text,analysis) {
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
+  const [,year,month,day]=text.match(/(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일/u) ?? [];
+  const [,iso]=text.match(/\b(\d{4}-\d{2}-\d{2})\b/u) ?? [];
+  const valid=date=>date && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10)===date;
+  let start=iso;
+  if (!start && month) {
+    const suffix=`-${month.padStart(2,'0')}-${day.padStart(2,'0')}`;
+    const currentYear=Number(today.slice(0,4));
+    start=year ? year+suffix : (currentYear+Number(today>currentYear+suffix))+suffix;
+  }
+  if (!valid(start)) start=valid(analysis?.start)?analysis.start:'';
+  const nights=Number(text.match(/(\d{1,2})\s*박/u)?.[1] ?? text.match(/\b(\d{1,2})\s+nights?\b/iu)?.[1] ?? NaN);
+  let end=valid(analysis?.end) && analysis.end>=start ? analysis.end : '';
+  if (start && Number.isInteger(nights)) end=new Date(Date.parse(start)+nights*86400000).toISOString().slice(0,10);
+  const fields={'date-start':start,'date-end':end};
+  for (const [id,value] of Object.entries(fields)) {
+    const field=byId(id);
+    if (!field.value || (narrativeDateText!==text && field.value===narrativeDateValues[id])) {
+      field.value=value;
+      narrativeDateValues[id]=value;
+    }
+  }
+  narrativeDateText=text;
+}
+
+async function moveWizard(delta) {
   clearFormError();
+  if (delta>0 && mode===3 && step===0) {
+    const text=byId('prefs-input').value.trim();
+    applyNarrativeDates(text,analysisText===text?analyzed:null);
+    if (text && analysisText!==text && !byId('narrative-analyze').disabled &&
+        !byId('date-end').value && /(?:이번|다음|내일|모레|\bnext\b|\bthis weekend\b|\btomorrow\b)/iu.test(text)) {
+      const next=byId('wizard-next');
+      next.disabled=true;
+      try { await analyzeNarrative(10000); }
+      finally { next.disabled=false; }
+      if (mode!==3 || step!==0 || text!==byId('prefs-input').value.trim()) return;
+    }
+  }
   const basic=step===(mode===3?1:0);
   const start=byId('date-start').value,end=byId('date-end').value;
   if (delta>0 && basic && (!start || !end || start>end)) return showFormError(t('dateError'));
@@ -519,7 +522,8 @@ function renderAnalysisFields() {
   }
 }
 
-async function analyzeNarrative() {
+async function analyzeNarrative(timeout=35000) {
+  if (!Number.isFinite(timeout)) timeout=35000;
   const text=byId('prefs-input').value.trim();
   const info=byId('narrative-status'),button=byId('narrative-analyze');
   if (!text) {info.textContent=t('analysisMissing');return;}
@@ -527,7 +531,7 @@ async function analyzeNarrative() {
   info.textContent=t('analyzing');
   try {
     const response=await fetch('/api/travel-request',{
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,lang}),signal:AbortSignal.timeout(35000),
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,lang}),signal:AbortSignal.timeout(timeout),
     });
     if (!response.ok) throw new Error();
     const result=await response.json();
@@ -536,8 +540,7 @@ async function analyzeNarrative() {
     analysisText=text;
     if (result.departure) byId('origin-input').value=result.departure;
     if (result.scope) document.querySelector(`.scope-rb[value="${result.scope}"]`).checked=true;
-    if (result.start) byId('date-start').value=result.start;
-    if (result.end) byId('date-end').value=result.end;
+    applyNarrativeDates(text,result);
     renderAnalysisFields();
     info.textContent=t('analysisReady');
   } catch {info.textContent=t('aiError');}
@@ -637,16 +640,21 @@ async function generate() {
   const end = byId('date-end').value;
   if (!start || !end || start > end) { showFormError(t('dateError')); return; }
 
+  const analysis=confirmedAnalysis();
+  const narrativeDirect=analysis?.destination && analyzed?.start && analyzed?.end && !analysis.uncertainty &&
+    !/(?:백패킹|빽패킹|오토\s*캠핑|\bbackpacking\b|\bcar camping\b)/iu.test(byId('prefs-input').value);
   if (mode === 2) {
     await createDirectTrip(start, end);
+  } else if (narrativeDirect) {
+    await createDirectTrip(start,end,analysis);
   } else {
     await fetchSuggestions(start, end);
   }
 }
 
-async function createDirectTrip(start, end) {
+async function createDirectTrip(start, end, analysis) {
   const destInput = byId('dest-input');
-  const destName = destInput.value.trim();
+  const destName = analysis?.destination ?? destInput.value.trim();
   if (!destName) { showFormError(t('destError')); destInput.focus(); return; }
 
   const btn = byId('generate-btn');
@@ -661,11 +669,17 @@ async function createDirectTrip(start, end) {
       const exact=choices.filter(item=>item.name.normalize('NFKC').toLowerCase()===destName.normalize('NFKC').toLowerCase());
       if (exact.length===1) locationData=exact[0];
       else if (choices.length===1) locationData=choices[0];
+      else if (analysis) {await fetchSuggestions(start,end);return;}
       else {showFormError(t(choices.length?'destChoose':'aiGeoError'));return;}
     }
     const plan=readPlanSettings();
     if (!plan) {showFormError(t('recPlanInvalid'));return;}
     const body = {destination:locationData.name,start,end,stops:[],location:locationData};
+    if (analysis) {
+      body.travelPreferences={styles:getSelectedStyles(),foodTypes:getSelectedFoods(),request:byId('prefs-input').value.trim(),analysis};
+      if (analysis.departure) body.tripDetails={origin:analysis.departure};
+      if (analysis.localTransport) plan.mode=analysis.localTransport;
+    }
     const r = await fetch('/api/trips', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
@@ -685,6 +699,9 @@ async function fetchSuggestions(start, end,more=false) {
   if (!more) suggestedLocations.clear();
   showRecommend();
   byId('rec-status').textContent = t('recLoading');
+  const retry=byId('rec-retry');
+  retry.hidden=true;
+  retry.onclick=()=>fetchSuggestions(start,end,more);
   if (!more) {
     byId('rec-plan-settings').hidden=true;
     byId('rec-grid').replaceChildren();
@@ -695,7 +712,8 @@ async function fetchSuggestions(start, end,more=false) {
   const origin = mode===0 ? '' : (byId('origin-input')?.value?.trim() ?? '');
   const people = mode===0 ? (Number(byId('people-count').value)||2) : 0;
   const peopleText = people>1 ? (lang==='ko'?`${people}명 여행`:`${people} travelers`) : '';
-  const isAutoAutocamp = mode===0 && autoTravelType==='camping' && autoCampType==='autocamp';
+  const isAutoAutocamp = mode===5 || (mode===0 && autoTravelType==='camping' && autoCampType==='autocamp');
+  const requiredFacilities=[...byId('camping-facility-chips').querySelectorAll('input:checked')].map(input=>input.value);
   let prefs = mode===0 ? peopleText : (byId('prefs-input')?.value?.trim() ?? '');
   if (isAutoAutocamp) {
     const viewLabels={sea_view:'바다뷰',mountain_view:'마운틴뷰',forest:'숲속',valley:'계곡',lake_view:'호수뷰',riverside:'강변',island:'섬',sunrise_sunset:'일출·일몰',stargazing:'별보기'};
@@ -723,8 +741,20 @@ async function fetchSuggestions(start, end,more=false) {
     ...(byId('backpack-difficulty')?.value && byId('backpack-difficulty').value!=='any' ? {difficulty:byId('backpack-difficulty').value} : {}),
     ...(byId('backpack-ferry')?.value && byId('backpack-ferry').value!=='any' ? {ferry:byId('backpack-ferry').value} : {}),
     ...(byId('backpack-legal')?.checked ? {legalOnly:true} : {}),
-  } : null;
+  } : isAutoAutocamp?{kind:'autocamp',focus:'camp_site',transport:'driving',toilet:false,requiredFacilities}:
+    mode===3 && /(?:백패킹|빽패킹|\bbackpacking\b)/iu.test(prefs) && !/(?:백패킹|빽패킹)\s*(?:제외|말고|없이)|\b(?:no|without)\s+backpacking\b/iu.test(prefs)
+      ? {focus:/(?:섬\s*만|\bislands?\s+only\b)/iu.test(prefs)?'island':'any',transport:'any',toilet:false}:null;
   const analysis=confirmedAnalysis();
+  const historyKey='dh-rec-history:'+JSON.stringify([mode,getScope(),autoTravelType,autoCampType,origin,prefs,styles,foodTypes,backpacking]);
+  const fixedDestination=Boolean(analysis?.destination || /(?:만\s*(?:추천|검색|여행)|only\b)/iu.test(prefs));
+  const foodHistoryKey=!fixedDestination && !backpacking && (styles[0]==='food' || foodTypes.length)
+    ? `dh-food-rec-history:${getScope()}` : '';
+  if (!more && !fixedDestination) {
+    try {
+      const recent=foodHistoryKey ? JSON.parse(localStorage.getItem(foodHistoryKey) ?? '[]') : [];
+      for(const [id,name] of [...recent,...JSON.parse(sessionStorage.getItem(historyKey) ?? '[]')]) suggestedLocations.set(id,name);
+    } catch {}
+  }
 
   try {
     const r = await fetch('/api/suggestions', {
@@ -746,24 +776,39 @@ async function fetchSuggestions(start, end,more=false) {
       const e = await r.json().catch(() => ({}));
       const serverToKey = {freeAiSetup:'aiSetup', aiSetup:'aiSetup', aiBusy:'aiBusy', aiQuota:'aiQuota', aiTimeout:'aiTimeout', aiGeoError:'aiGeoError',
         recommendationPlacesUnavailable:'recommendationPlacesUnavailable'};
-      const key = serverToKey[e.error] ?? 'aiError';
+      const key = serverToKey[e.error] ?? (r.status===504?'aiTimeout':'aiError');
       byId('rec-status').textContent = t(key);
+      retry.hidden=r.status<500 && r.status!==429;
       return;
     }
-    const data = await r.json();
+    const data = await r.json().catch(()=>null);
     if (activeRequest.signal.aborted) return;
-    const next=(data.candidates ?? data ?? []).filter(candidate=>!suggestedLocations.has(candidate.location.id));
+    const received=data?.candidates ?? data;
+    if (!Array.isArray(received)) {
+      byId('rec-status').textContent=t('aiError');
+      retry.hidden=false;
+      return;
+    }
+    const next=received.filter(candidate=>candidate?.location && !suggestedLocations.has(candidate.location.id));
     if (more && !next.length) {
       byId('rec-status').textContent=t('recNoMore');
       return;
     }
     candidates=next;
     for (const candidate of candidates) suggestedLocations.set(candidate.location.id,candidate.location.name);
+    if (!fixedDestination) {
+      try {
+        const recent=JSON.stringify([...suggestedLocations].slice(-25));
+        sessionStorage.setItem(historyKey,recent);
+        if (foodHistoryKey) localStorage.setItem(foodHistoryKey,recent);
+      }
+      catch {}
+    }
     byId('rec-plan-settings').hidden=!candidates.length;
     byId('rec-plan-settings').open=Boolean(candidates.length);
     if (backpacking?.transport==='driving') byId('rec-plan-mode').value='DRIVE';
     if (backpacking?.transport==='transit') byId('rec-plan-mode').value='TRANSIT';
-    if (analysis?.localTransport) byId('rec-plan-mode').value=analysis.localTransport;
+    if (analysis?.localTransport && backpacking?.kind!=='autocamp') byId('rec-plan-mode').value=analysis.localTransport;
     if (data.incomplete) byId('rec-status').textContent = t('recPartial');
     else byId('rec-status').textContent = '';
     renderCandidates(start, end);
@@ -776,7 +821,8 @@ async function fetchSuggestions(start, end,more=false) {
     }
   } catch (err) {
     if (activeRequest.signal.aborted) return;
-    byId('rec-status').textContent = t('networkError');
+    byId('rec-status').textContent = t(err.name==='TimeoutError'?'aiTimeout':err instanceof TypeError?'networkError':'aiError');
+    retry.hidden=false;
   } finally {
     if (activeRequest===suggestController && !activeRequest.signal.aborted) byId('rec-more').hidden=!suggestedLocations.size;
   }
@@ -926,7 +972,7 @@ async function renderCandidateGallery(gallery,candidate) {
 }
 
 function renderBackpacking(data,location,start,end) {
-  const routeMode=byId('backpack-transport').value;
+  const routeMode=isAutocampMode()?'driving':byId('backpack-transport').value;
   const origin=byId('origin-input').value.trim();
   const routes=place=>['transit','walking','driving'].filter(mode=>routeMode==='any' ||
     (routeMode==='transit' && mode!=='driving') || routeMode===mode).map(mode=>{
@@ -938,31 +984,41 @@ function renderBackpacking(data,location,start,end) {
     return `<a href="https://www.google.com/maps/dir/?${esc(params)}" target="_blank" rel="noopener">${t(key)}</a>`;
   }).join(' · ');
   if (data.status!=='found') return `<p>${t(data.status==='unavailable'?'backpackUnavailable':'backpackUnconfirmed')}</p>
-    ${data.unverifiedSites?.length?`<h3>${t('unverifiedCamp')}</h3><ul>${data.unverifiedSites.map(site=>`<li>${esc(site.name)}</li>`).join('')}</ul>`:''}
+    ${data.unverifiedSites?.length?`<h3>${t('unverifiedCamp')}</h3><ul>${data.unverifiedSites.map(site=>`<li><a href="${esc(site.source)}" target="_blank" rel="noopener">${esc(site.name)}</a>${site.booking?.url?` · <a href="${esc(site.booking.url)}" target="_blank" rel="noopener">${t('backpackCheckBooking')}</a>`:''}</li>`).join('')}</ul>`:''}
     <p>${routes(location)}</p><p>${t('backpackRouteNote')}</p>`;
   return `<section><h3>${t('backpackSites')}</h3>${data.sites.map(site=>`
     <div class="backpack-site">
       <a href="${esc(site.source)}" target="_blank" rel="noopener">${esc(site.name)} · ${esc(site.sourceLabel ?? 'OpenStreetMap')}</a>
+      ${site.vehicleVerified?`<p>${lang==='ko'?'공식 자동차 야영지':'Official drive-in campsites'}</p>`:''}
+      ${site.price?`<p>${lang==='ko'?'공식 요금(주중 / 주말·성수기)':'Published rate (weekday / weekend or peak)'} · ${[site.price.weekday,site.price.peak].map(amount=>new Intl.NumberFormat(lang,{style:'currency',currency:'KRW'}).format(amount)).join(' / ')}</p>`:''}
       <p>${t(site.toilets==='yes'?(site.sourceLabel?'backpackFacilityOfficial':'backpackYes'):site.toilets==='no'?'backpackNo':'backpackUnknown')}</p>
       ${site.facilitySource?`<a href="${esc(site.facilitySource)}" target="_blank" rel="noopener">${t('backpackFacilityLink')}</a>`:''}
       <p>${t('backpackBooking')} · ${t('backpackReserveDates')} ${esc(start)} ~ ${esc(end)}</p>
       ${site.booking?.url?`<a href="${esc(site.booking.url)}" target="_blank" rel="noopener">${t('backpackCheckBooking')}</a>`:''}
       ${site.phone&&/^[\d+ -]+$/.test(site.phone)?`<a href="tel:${esc(site.phone.replaceAll(' ',''))}">${t('backpackCall')} ${esc(site.phone)}</a>`:''}
-      <p>${t(site.food.length?'backpackFood':'backpackNoFood')}</p>
-      ${site.food.length?`<ul>${site.food.map(food=>`<li><a href="${esc(food.source)}" target="_blank" rel="noopener">${esc(food.name)}</a> · ${new Intl.NumberFormat(lang,{maximumFractionDigits:1}).format(food.km)} km</li>`).join('')}</ul>`:''}
+      <p>${t(site.food?.length?'backpackFood':'backpackNoFood')}</p>
+      ${site.food?.length?`<ul>${site.food.map(food=>`<li><a href="${esc(food.source)}" target="_blank" rel="noopener">${esc(food.name)}</a> · ${new Intl.NumberFormat(lang,{maximumFractionDigits:1}).format(food.km)} km</li>`).join('')}</ul>`:''}
       <p>${routes(site)}</p>
     </div>`).join('')}<p>${t('backpackRouteNote')}</p></section>`;
+}
+
+function isAutocampMode() {
+  return mode===5 || (mode===0 && autoTravelType==='camping' && autoCampType==='autocamp');
 }
 
 function readPlanSettings() {
   const first=byId('rec-plan-first').value,last=byId('rec-plan-last').value;
   const mode=byId('rec-plan-mode').value,limit=Number(byId('rec-plan-count').value);
-  return first && last && first<last && mode && Number.isInteger(limit) && limit>=1 && limit<=8 ?
+  return first && last && first<last && mode && Number.isInteger(limit) && limit>=1 && limit<=5 ?
     {first,last,mode,limit} : null;
 }
 
 async function selectCandidate(idx, start, end) {
   const c = candidates[idx];
+  if (isAutocampMode() && !c?.backpacking?.sites?.length) {
+    byId('rec-status').textContent=t('backpackUnconfirmed');
+    return;
+  }
   const loc = c.location ?? c;
   const btn = byId('rec-grid').querySelectorAll('.rec-select-btn')[idx];
   const plan=readPlanSettings();
@@ -985,7 +1041,7 @@ async function selectCandidate(idx, start, end) {
     const origin=byId('origin-input').value.trim();
     const request=byId('prefs-input').value.trim();
     const analysis=confirmedAnalysis();
-    const transport=byId('backpack-transport').value;
+    const transport=isAutocampMode()?'driving':byId('backpack-transport').value;
     if (styles.length || foodTypes.length || request || analysis || (c.backpacking && transport!=='any')) {
       body.travelPreferences={styles,request,...(analysis?{analysis}:{}),...(foodTypes.length?{foodTypes}:{}),
         ...(c.backpacking && transport!=='any'?{transport:[transport==='driving'?'car':'public']}:{}),
@@ -1019,6 +1075,23 @@ function goToPlanner(result,plan) {
     params.set('view','itinerary');
   }
   location.href = '/planner#' + params.toString();
+}
+
+for (const id of ['link-planner','bottom-planner']) {
+  byId(id).addEventListener('click',event=>{
+    if (mode!==2 || event.button!==0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const field=byId('dest-input');
+    const destination=field.value.trim();
+    if (!destination) return;
+    const location=field._selected?.name===destination?field._selected:null;
+    try {
+      sessionStorage.setItem('dh-direct-planner',JSON.stringify({
+        destination,location,start:byId('date-start').value,end:byId('date-end').value,plan:readPlanSettings(),
+      }));
+    } catch {return;}
+    event.preventDefault();
+    window.location.href='/planner#direct-draft';
+  });
 }
 
 // ── My trips ───────────────────────────────────────────────────────
@@ -1139,12 +1212,15 @@ function applyLang() {
   byId('auto-type-sub-domestic').textContent=t('autoTypeDomesticSub');
   byId('auto-type-name-overseas').textContent=t('autoTypeOverseas');
   byId('auto-type-sub-overseas').textContent=t('autoTypeOverseasSub');
-  byId('auto-type-name-camping').textContent=t('autoTypeCamping');
-  byId('auto-type-sub-camping').textContent=t('autoTypeCampingSub');
-  byId('camp-type-name-autocamp').textContent=t('campTypeAuto');
-  byId('camp-type-sub-autocamp').textContent=t('campTypeAutoSub');
-  byId('camp-type-name-backpacking').textContent=t('campTypeBackpacking');
-  byId('camp-type-sub-backpacking').textContent=t('campTypeBackpackingSub');
+  byId('auto-type-name-camping').textContent=t('mode5title');
+  byId('auto-type-sub-camping').textContent=t('mode5sub');
+  byId('auto-type-name-backpacking').textContent=t('mode4title');
+  byId('auto-type-sub-backpacking').textContent=t('mode4sub');
+  for (const [theme,mode] of [['backpack',4],['autocamp',5]]) {
+    const card=document.querySelector(`.theme-card[data-theme="${theme}"]`);
+    card.querySelector('.theme-title').textContent=t(`mode${mode}title`);
+    card.querySelector('.theme-sub').textContent=t(`mode${mode}sub`);
+  }
   byId('camping-view-title').textContent=t('campingViewTitle');
   byId('camping-mood-title').textContent=t('campingMoodTitle');
   byId('people-label').textContent=t('peopleLabelAuto');
@@ -1168,6 +1244,7 @@ function applyLang() {
   byId('wizard-next').textContent=t('wizardNext');
   byId('wizard-skip').textContent=t('wizardSkip');
   byId('narrative-analyze').textContent=t('analyze');
+  byId('rec-retry').textContent=lang==='ko'?'다시 시도':'Try again';
   for (const [id,key] of [['title','Title'],['enabled-label','Enabled'],['focus-label','Focus'],['transport-label','Transport'],['toilet-label','Toilet']]) {
     byId('backpack-'+id).textContent=t('backpack'+key);
   }
@@ -1249,7 +1326,9 @@ function applyLang() {
       if (theme === 'backpack') {
         setMode(4);
         byId('backpack-row').open=true;
-        byId('backpack-options').hidden=false;
+      } else if (theme === 'autocamp') {
+        setMode(5);
+        byId('camping-row').open=true;
       } else if (theme === 'food') {
         setMode(1);
         const foodChip = document.querySelector('.chip-cb[value="food"]');
@@ -1263,17 +1342,12 @@ function applyLang() {
   });
 
   byId('form-back-btn').addEventListener('click', () => {
-    if (mode===0 && autoTravelType==='camping' && autoCampType!==null) { autoCampType=null; renderWizard(); }
-    else if (mode===0 && autoTravelType!==null) { autoTravelType=null; autoCampType=null; renderWizard(); }
+    if (mode===0 && autoTravelType!==null) { autoTravelType=null; autoCampType=null; renderWizard(); }
     else showHome();
   });
 
   document.querySelectorAll('.auto-type-card').forEach(card => {
     card.addEventListener('click', () => selectTravelType(card.dataset.type));
-  });
-
-  document.querySelectorAll('.camp-type-card').forEach(card => {
-    card.addEventListener('click', () => selectCampType(card.dataset.camp));
   });
 
   byId('home-story-btn').addEventListener('click', () => {

@@ -65,11 +65,13 @@ export function makeMapsProvider(env = process.env, fetcher = fetch) {
       return (result?.places ?? []).slice(0,8).map(place).filter(item=>item && item.businessStatus !== 'CLOSED_PERMANENTLY');
     },
     async planningSearch(query, location, languageCode, includedType) {
-      const mask=[...fields,'types','addressComponents','regularOpeningHours.periods','currentOpeningHours.periods'];
+      if (includedType==='sashimi_restaurant') return [];
+      const mask=[...fields,'location','types','addressComponents','regularOpeningHours.periods','currentOpeningHours.periods'];
+      const googleType={bbq:'barbecue_restaurant',attraction:'tourist_attraction'}[includedType] ?? includedType;
       const {latitude,longitude}=location;
       const result=await request('https://places.googleapis.com/v1/places:searchText',mask.map(field=>'places.'+field).join(','),{
         textQuery:query+' in '+location.name,languageCode,pageSize:5,
-        ...(includedType ? {includedType,strictTypeFiltering:true} : {}),
+        ...(googleType ? {includedType:googleType,strictTypeFiltering:true} : {}),
         locationBias:{circle:{center:{latitude,longitude},radius:15000}},
       });
       if (result?.places !== undefined && !Array.isArray(result.places)) throw fault(502,'mapsError');
@@ -79,7 +81,11 @@ export function makeMapsProvider(env = process.env, fetcher = fetch) {
         const localities=(Array.isArray(row.addressComponents) ? row.addressComponents : [])
           .filter(component=>component?.types?.some(type=>['locality','postal_town','administrative_area_level_1','sublocality_level_1'].includes(type)))
           .flatMap(component=>[component.longText,component.shortText]).filter(value=>typeof value==='string');
-        return [{...core,localities,types:Array.isArray(row.types)?row.types:[],regular:row.regularOpeningHours?.periods,current:row.currentOpeningHours?.periods}];
+        const types=Array.isArray(row.types)?row.types:[];
+        if (includedType && googleType!==includedType && types.includes(googleType)) types.push(includedType);
+        const coordinates=row.location;
+        return [{...core,localities,types,...(Number.isFinite(coordinates?.latitude) && Number.isFinite(coordinates?.longitude)?coordinates:{}),
+          regular:row.regularOpeningHours?.periods,current:row.currentOpeningHours?.periods}];
       });
     },
     async details(id,lang) {

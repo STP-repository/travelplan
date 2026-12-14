@@ -1,5 +1,27 @@
 import {expect,test} from '@playwright/test';
 
+test('save and reload a trip checklist and reservation note',async({page})=>{
+ await page.addInitScript(()=>localStorage.setItem('trip-language','ko'));
+ await page.goto('/planner');
+ await page.locator('[name=destination]').fill('제주');
+ await page.locator('[name=start]').fill('2027-11-01');
+ await page.locator('[name=end]').fill('2027-11-02');
+ await page.locator('#trip-preparation summary').click();
+ await page.locator('#preparation-add-item').click();
+ await page.locator('[data-preparation=preparationItem]').fill('우비');
+ await page.locator('[data-preparation=preparationDone]').check();
+ await page.locator('#preparation-add-reservation').click();
+ await page.locator('[data-preparation=preparationReservation]').fill('숙소');
+ await page.locator('[data-preparation=notes]').fill('입실 15시');
+ await page.getByRole('button',{name:'저장',exact:true}).click();
+ await expect(page.locator('#status')).toHaveText('일정을 저장했습니다.');
+ await page.reload();
+ await expect(page.locator('[data-preparation=preparationItem]')).toHaveValue('우비');
+ await expect(page.locator('[data-preparation=preparationDone]')).toBeChecked();
+ await expect(page.locator('[data-preparation=date]')).toHaveValue('2027-11-01');
+ await expect(page.locator('[data-preparation=notes]')).toHaveValue('입실 15시');
+});
+
 test('preview a one-day draft, preserve another date and save only plan fields and identifiers',async({page,request},info)=>{
  await page.setViewportSize({width:390,height:844});
  await page.addInitScript(()=>localStorage.setItem('trip-language','ko'));
@@ -13,7 +35,7 @@ test('preview a one-day draft, preserve another date and save only plan fields a
       hours:'datedHours',mode:'WALK',transfer:{seconds:600,distanceMeters:800,warnings:[]}},
    ],warnings:[{key:'draftNoHours',time:'13:00'}]}});
  });
- await page.goto('/');
+ await page.goto('/planner');
  await page.locator('[name=destination]').fill('Paris');
  await page.locator('#search-destination').click();
  await page.locator('#destination-results button').first().click();

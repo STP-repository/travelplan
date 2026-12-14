@@ -5,6 +5,7 @@ import { recommendationPurpose } from './recommendation-purpose.mjs';
 
 const foodTypes=new Set(['restaurant','meal_takeaway','fast_food_restaurant','cafe','food_court',...Object.keys(nutrition)]);
 const activityTypes=new Set(['attraction','tourist_attraction','national_park','amusement_park','zoo',...Object.keys(activities).filter(type=>type!=='cafe')]);
+const snackFood=/(?:분식|떡볶이|김밥|붕어빵|bunsik|tteokbokki|gimbap|kimbap)/iu;
 
 const minute = value => Number(value.slice(0,2))*60+Number(value.slice(3));
 export const planTime = value => typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
@@ -13,7 +14,7 @@ const week=7*dayMinutes;
 const normalize = value => value.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
 const schema={
   type:'object',additionalProperties:false,required:['visits'],
-  properties:{visits:{type:'array',minItems:1,maxItems:8,items:{
+  properties:{visits:{type:'array',minItems:1,maxItems:5,items:{
     type:'object',additionalProperties:false,required:['time','endTime','query'],
     properties:{time:{type:'string'},endTime:{type:'string'},query:{type:'string'}},
   }}},
@@ -89,7 +90,7 @@ export function makePlanner(maps,request) {
     const purposeInfo=recommendationPurpose({preferences,selectedFoods:input.foodTypes});
     const mealTypes=purposeInfo.foodTypes;
     const primaryPurpose=purposeInfo.primary;
-    const effectiveLimit=primaryPurpose==='food' ? Math.max(limit,7) : limit;
+    const effectiveLimit=limit;
     const weekday=new Date(date).getUTCDay();
     const usedNames=new Set(exclude.map(id=>officialPlace(id,lang)?.name).filter(Boolean));
     const verifiedNames=officialPlanningNames(location,lang).filter(name=>!usedNames.has(name));
@@ -114,9 +115,9 @@ export function makePlanner(maps,request) {
       'When availableWindows is provided, each new visit and its full duration must fit inside one available window. Never move or duplicate existing visits.',
       'For sightseeing slots, use the destination\'s well-known landmark names when you know them (e.g., for Yeosu use 오동도 or 이순신광장; for Gyeongju use 불국사 or 첨성대; for Jeonju use 전주한옥마을; for Jeju use 성산일출봉; for Busan use 감천문화마을 or 해운대해수욕장). Otherwise use a category term like 관광지 or attraction.',
       'For food slots in Korean cities, use specific category terms that reflect local cuisine: 한식당 for Korean food, 카페 for cafe, 횟집 for seafood/sashimi, 국밥 for soup rice, 분식 for snack food. Mention the local specialty in preferences if known.',
-      ...(mealTypes.length ? [`Requested food types for meal slots: ${mealTypes.join(', ')}. For every breakfast/lunch/dinner slot, use a query that matches one of these food types. Rotate through the types across meals.`] : []),
+      ...(mealTypes.length ? [`Highlight these food types in suitable meals: ${mealTypes.join(', ')}. Use a varied breakfast and avoid repeating the same cuisine at every meal.`] : []),
       ...(primaryPurpose==='food' ? [
-        'FOOD TRIP — plan a full food-focused day, not just 3 meals. Structure the day as: breakfast → morning café or bakery (카페, 베이커리) → lunch → afternoon market or street food (전통시장, 먹거리 거리, 간식가게, 길거리음식) → dinner → evening dessert café or night market or pojangmacha (야시장, 포장마차, 디저트 카페) if time allows. Aim for 5–7 visits. Vary food genres, neighborhoods, and formats so meals and snacks do not repeat the same cuisine. Food-related queries dominate all slots. Avoid large tourist attractions and museums, but a brief scenic walk (산책로, 해변 산책, 시장 골목) between meals is acceptable if it fits naturally.',
+        'FOOD TRIP — choose up to five visits. Use distinct local full-meal specialties at breakfast, lunch, and dinner. Between meals use a market, café, bakery, or a short scenic walk. Offer snack shops only for an inter-meal slot or when the user specifically asks for them.',
       ] : primaryPurpose==='sightseeing' ? [
         'SIGHTSEEING TRIP — plan 2–4 landmark or attraction visits balanced with meals and a café break. Morning and afternoon sightseeing, meals at local restaurants. Activity slots use attraction or landmark queries; meal slots use food venue queries.',
       ] : primaryPurpose==='rest' ? [
@@ -169,7 +170,12 @@ export function makePlanner(maps,request) {
           type=row.choice;
           query=choicesForSlot(row.slot)[type][1];
         } else if (meals.includes(row.slot)) {
-          type=mealTypes.length ? mealTypes[(weekday+meals.indexOf(row.slot))%mealTypes.length] : 'restaurant';
+          const mealIndex=meals.indexOf(row.slot);
+          const specialty=mealIndex===1 || (mealIndex===2 && mealTypes.length>1);
+          type=specialty && mealTypes.length ? mealTypes[(weekday+mealIndex-1)%mealTypes.length] : 'restaurant';
+          if (type==='restaurant' && snackFood.test(query) && !snackFood.test(preferences)) {
+            query=lang==='ko'?'지역 대표 식사를 제공하는 식당':'restaurant serving local meals';
+          }
         }
         protection=rule.fixed?'fixed':undefined;
         draftedSlots.add(row.slot);
@@ -196,6 +202,7 @@ export function makePlanner(maps,request) {
     const accepted=[];
     const unverified=[];
     const used=new Set([...exclude,...occupied.map(stop=>stop.placeId).filter(Boolean)]);
+    const usedMealTypes=new Set();
     const town=normalize(location.name);
 
     for (const [index,slot] of slots.entries()) {
@@ -211,6 +218,8 @@ export function makePlanner(maps,request) {
       }
       const candidates=[...documented,...matchesFromProvider].filter(place=>{
         const types=place.types ?? [];
+        if (meals.includes(slot.slot) && slot.type==='restaurant' && !snackFood.test(preferences) &&
+            (snackFood.test(place.name) || (!types.includes('restaurant') && types.some(type=>['fast_food_restaurant','cafe','meal_takeaway'].includes(type))))) return false;
         // For specific food subtypes (e.g. sashimi_restaurant, bbq), also accept
         // general food venues when no exact-type match exists in this area.
         const isFoodSubslot=slot.type && slot.type!=='restaurant' && foodTypes.has(slot.type);
@@ -229,6 +238,11 @@ export function makePlanner(maps,request) {
         !(forecastDay>=0 && forecastDay<=6 && Array.isArray(place.current) &&
           place.current.every(period=>datedPoint(period?.open)!==null && datedPoint(period?.close)!==null)))
         .map(place=>({place,hours:'unknown'}));
+      const cuisine=place=>place.types?.find(type=>type.endsWith('_restaurant') && type!=='fast_food_restaurant');
+      if (meals.includes(slot.slot) && slot.type==='restaurant') {
+        const rank=place=>cuisine(place)?Number(usedMealTypes.has(cuisine(place)))*2:1;
+        choices.sort((a,b)=>rank(a.place)-rank(b.place));
+      }
       if (!choices.length) {
         issue(candidates.length?'draftNoHours':'draftNoPlace');
         continue;
@@ -275,6 +289,7 @@ export function makePlanner(maps,request) {
         }
       }
       used.add(selected.place.id);
+      if (meals.includes(slot.slot) && cuisine(selected.place)) usedMealTypes.add(cuisine(selected.place));
       if ((earlier && !earlier.placeId && previous?.endTime===earlier.endTime) || (later && !later.placeId)) {
         issue('draftExistingTransferUnknown');
       }

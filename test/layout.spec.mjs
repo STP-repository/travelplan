@@ -32,7 +32,7 @@ for (const [width,height] of sizes) {
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
     await page.setViewportSize({width,height});
     await page.addInitScript(() => localStorage.setItem('trip-language','ko'));
-    await page.goto('/');
+    await page.goto('/planner');
     await expect(page.getByRole('heading',{name:'여행 일정',exact:true})).toBeVisible();
     await page.screenshot({path:info.outputPath('home-ko.png'),fullPage:true});
     await page.locator('[name=destination]').fill('대한민국의 긴 여행지 이름 '.repeat(8));
@@ -40,7 +40,7 @@ for (const [width,height] of sizes) {
     await page.locator('[name=end]').fill('2027-12-15');
     await page.getByRole('button',{name:'방문 장소 추가'}).click();
     await page.getByLabel('장소 이름').fill('非常に長い場所名 ' + 'An exceptionally long restaurant name '.repeat(8));
-    await page.getByLabel('메모').fill('긴 주소와 상세 요청 '.repeat(70));
+    await page.getByLabel('메모',{exact:true}).fill('긴 주소와 상세 요청 '.repeat(70));
     await page.getByRole('button',{name:'저장',exact:true}).click();
     await expect(page.getByRole('status')).toHaveText('일정을 저장했습니다.');
     await expect(page.locator('#language')).toHaveCSS('color','rgb(20, 47, 43)');

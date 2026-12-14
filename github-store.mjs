@@ -3,7 +3,7 @@ import { fault } from './faults.mjs';
 
 const idToken=()=>randomBytes(32).toString('base64url');
 const sha=value=>createHash('sha256').update(value).digest('hex');
-const empty=()=>({schema:1,trips:{}});
+const empty=()=>({schema:1,trips:{},users:{}});
 
 export function githubContents(env,fetcher=fetch) {
   const match=/^([A-Za-z0-9-]{1,39})\/([A-Za-z0-9_.-]{1,100})$/.exec(env.GITHUB_TRIP_REPO ?? '');
@@ -18,9 +18,9 @@ export function githubContents(env,fetcher=fetch) {
 
   async function api(url,method='GET',payload) {
     try{
-      const reply=await fetcher(url,{method,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000),
+      const reply=await fetcher(url,{method,redirect:'follow',cache:'no-store',signal:AbortSignal.timeout(8000),
         headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','User-Agent':'WorldTripAI personal planner',
-          'X-GitHub-Api-Version':'2026-03-10',...(payload?{'Content-Type':'application/json'}:{})},
+          'X-GitHub-Api-Version':'2022-11-28',...(payload?{'Content-Type':'application/json'}:{})},
         body:payload ? JSON.stringify(payload) : undefined});
       if(reply.status===429 || (reply.status===403 && reply.headers.get('x-ratelimit-remaining')==='0'))throw fault(429,'githubBusy');
       return reply;
@@ -29,6 +29,7 @@ export function githubContents(env,fetcher=fetch) {
   async function ensurePrivate() {
     if(Date.now()<verifiedUntil)return;
     const result=await api(repo);
+    if(result.status===401||result.status===403)throw fault(502,'githubError');
     if(!result.ok)throw fault(503,'githubSetup');
     const info=await result.json();
     if(info.private!==true || info.archived===true)throw fault(503,'githubPrivate');
@@ -52,6 +53,7 @@ export function githubContents(env,fetcher=fetch) {
       cipher.setAuthTag(Buffer.from(packet.tag,'base64url'));
       const state=JSON.parse(Buffer.concat([cipher.update(Buffer.from(packet.data,'base64url')),cipher.final()]));
       if(state.schema!==1 || !state.trips || typeof state.trips!=='object' || Array.isArray(state.trips))throw new Error();
+      if(!state.users)state.users={};
       return state;
     }catch{throw fault(503,'githubDataKey');}
   }
@@ -81,6 +83,8 @@ export function openGitHubStore(env,fetcher=fetch) {
   const contents=githubContents(env,fetcher);
   const now=Date.now;
   let writes=Promise.resolve();
+  let userCacheTime=0;
+  let usersSnapshot={};
   function mutate(change) {
     const operation=writes.then(async()=>{
       for(let i=0;i<3;i++){
@@ -156,6 +160,27 @@ export function openGitHubStore(env,fetcher=fetch) {
       return inspect(state=>Object.entries(state.trips).filter(([,trip])=>trip.account===account)
         .map(([id,trip])=>({id,destination:trip.data.destination,start:trip.data.start,end:trip.data.end}))
         .sort((a,b)=>b.start.localeCompare(a.start)));
+    },
+    readAccountTravelPreferences(account) {
+      if (!account) return [];
+      return inspect(state=>Object.values(state.trips).filter(trip=>trip.account===account &&
+        trip.data.stops?.length && trip.data.travelPreferences)
+        .sort((a,b)=>b.data.start.localeCompare(a.data.start)).slice(0,100).map(trip=>trip.data.travelPreferences));
+    },
+    listFavorites(account) {
+      if (!account) throw fault(401,'privateRequired');
+      return inspect(state=>state.favorites?.[account] ?? []);
+    },
+    setFavorite(account,placeId,saved) {
+      if (!account) throw fault(401,'privateRequired');
+      return mutate(state=>{
+        state.favorites ??= {};
+        const current=state.favorites[account] ?? [];
+        if (current.includes(placeId)===saved) return {value:{saved},changed:false};
+        if (saved && current.length>=200) throw fault(400,'favoritesLimit');
+        state.favorites[account]=saved?[placeId,...current]:current.filter(id=>id!==placeId);
+        return {value:{saved}};
+      });
     },
     importShare(id,key){
       const account=key?.account;
@@ -259,6 +284,60 @@ export function openGitHubStore(env,fetcher=fetch) {
         const result=state.trips[id]?.weather?.result ?? {};
         const failures=result.state==='weatherFailed' ? (result.failures ?? 0)+1 : 1;
         return finish(state,id,lease,failures<3?retry:next,{...result,state:'weatherFailed',failedAt:at,failures:failures<3?failures:0});
+      });
+    },
+    deleteTrip(id,key){
+      return mutate(state=>{
+        const{permission}=access(state,id,key);
+        if(permission!=='owner')throw fault(403,'ownerOnly');
+        delete state.trips[id];
+        return{};
+      });
+    },
+    deleteAnyTrip(id){
+      return mutate(state=>{
+        if(!state.trips[id])throw fault(404,'unavailable');
+        delete state.trips[id];
+        return{};
+      });
+    },
+    listUsers(){
+      return inspect(state=>Object.entries(state.users??{}).map(([accountKey,u])=>({accountKey,id:u.id})));
+    },
+    deleteUser(accountKey){
+      return mutate(state=>{
+        if(!state.users||!state.users[accountKey])throw fault(404,'unavailable');
+        delete state.users[accountKey];
+        if (state.favorites) delete state.favorites[accountKey];
+        delete usersSnapshot[accountKey];
+        return{};
+      });
+    },
+    listAllTrips(){
+      return inspect(state=>Object.entries(state.trips)
+        .map(([id,trip])=>({id,destination:trip.data.destination,start:trip.data.start,end:trip.data.end,account:trip.account??null}))
+        .sort((a,b)=>b.start.localeCompare(a.start)));
+    },
+    async getStorageInfo(){
+      const{state}=await contents.read();
+      const usedBytes=Buffer.byteLength(JSON.stringify(state),'utf8');
+      return{usedBytes,limitBytes:650000};
+    },
+    async findUser(accountKey){
+      if(now()<userCacheTime)return usersSnapshot[accountKey]??null;
+      const{state}=await contents.read();
+      usersSnapshot=state.users??{};
+      userCacheTime=now()+30000;
+      return usersSnapshot[accountKey]??null;
+    },
+    registerUser(accountKey,userData){
+      return mutate(state=>{
+        if(!state.users)state.users={};
+        if(state.users[accountKey])throw fault(409,'userExists');
+        state.users[accountKey]=userData;
+        usersSnapshot={...usersSnapshot,[accountKey]:userData};
+        userCacheTime=now()+30000;
+        return{value:{ok:true}};
       });
     },
     close(){},

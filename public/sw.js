@@ -1,7 +1,16 @@
-const SHELL = 'world-trip-shell-v9';
-const files = ['/', '/app.js', '/multi-day.js', '/day-preferences.js', '/style.css'];
+const SHELL = 'world-trip-shell-v11';
+const files = ['/planner', '/app.js', '/multi-day.js', '/day-preferences.js', '/style.css', '/brand.css', '/logo.png'];
 self.addEventListener('install',event => {
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const planner = await fetch('/planner', {cache:'reload'});
+    if (!planner.ok || !(await planner.clone().text()).includes('src="/app.js"')) {
+      throw new Error('Planner shell unavailable');
+    }
+    const cache = await caches.open(SHELL);
+    await cache.addAll(files.filter(path => path !== '/planner'));
+    await cache.put('/planner', planner);
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate',event => {
   event.waitUntil((async () => {

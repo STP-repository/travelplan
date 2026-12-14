@@ -54,3 +54,16 @@ test('the Seoul Korean short name reaches the indexed administrative name', asyn
   });
   assert.deepEqual(await provider.search('서울, KR','ko'),[]);
 });
+
+test('qualified Korean city search enforces the chosen province', async () => {
+  const samcheok={id:10,name:'삼척시',admin1:'강원특별자치도',country:'대한민국',latitude:37.45,longitude:129.17,timezone:'Asia/Seoul'};
+  const sameNameElsewhere={...samcheok,id:11,admin1:'경기도',population:800000};
+  const calls=[];
+  const provider=makeWeatherProvider({OPEN_METEO_EVALUATION:'1'},async url=>{
+    const query=url.searchParams.get('name');
+    calls.push(query);
+    return response({results:query==='삼척'?[sameNameElsewhere,samcheok]:[sameNameElsewhere]});
+  });
+  assert.deepEqual((await provider.search('강원도 삼척','ko','KR')).map(row=>row.id),[10]);
+  assert.deepEqual(calls,['강원도 삼척','삼척']);
+});

@@ -35,6 +35,12 @@ test('encrypted GitHub storage isolates identities, retries Git SHA conflicts an
  assert.equal(created.key,undefined);
  assert.equal((await second.read(created.id,owner)).data.destination,trip.destination);
  assert.equal((await second.listAccount(member.account)).length,0);
+ assert.deepEqual(await first.setFavorite(owner.account,'fixture_favorite',true),{saved:true});
+ assert.deepEqual(await second.listFavorites(owner.account),['fixture_favorite']);
+ assert.deepEqual(await second.listFavorites(member.account),[]);
+ assert.ok(!fake.state().includes('fixture_favorite'));
+ await second.setFavorite(owner.account,'fixture_favorite',false);
+ assert.deepEqual(await first.listFavorites(owner.account),[]);
  await assert.rejects(second.read(created.id,member),{status:404});
  const invite=await first.share(created.id,owner,{permission:'view',snapshot:true,hours:2});
  const withInvite={...member,capability:invite.secret};
@@ -92,6 +98,11 @@ test('Cloudflare account gate requires signed user identities and imports only a
  assert.deepEqual((await hit('/api/my-trips','GET',200,bob)).map(item=>item.id),[result.id]);
  assert.deepEqual((await hit('/api/my-trips','GET',200,alice)).map(item=>item.id),[saved.id]);
  await hit(path,'PUT',403,bob,{...trip,version:1},invitation.secret);
+ await hit(path,'DELETE',403,bob,null,invitation.secret);
+ await hit(path,'DELETE',200,alice,null,saved.key);
+ await hit(path,'GET',404,alice,null,saved.key);
+ await hit(path,'GET',404,bob,null,invitation.secret);
+ await hit('/api/trips/'+result.id,'GET',200,bob);
 });
 
 test('password and Korean or numeric usernames authenticate independent accounts',async()=>{

@@ -1323,10 +1323,16 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
   if(!window.L){mapStatus(container,lang==='ko'?'지도 라이브러리를 불러오지 못했습니다. 아래 Google 지도 링크를 이용하세요.':'Map library could not load. Use the Google Maps link below.');return;}
   if(!leafletMap){
     leafletMap=L.map(container,{zoomControl:true,scrollWheelZoom:true});
-    const tiles=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-      attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',maxZoom:19,
-    }).addTo(leafletMap);
-    tiles.on('tileerror',()=>mapStatus(container,lang==='ko'?'지도 배경을 불러오지 못했습니다.':'Map tiles could not load.'));
+    const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+      attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',maxZoom:19,
+    });
+    tiles.once('tileerror',()=>{
+      tiles.remove();
+      const status=byId('itinerary-basemap-status');
+      status.textContent=lang==='ko'?'지도 배경을 불러오지 못했습니다. Google 지도 링크에서 위치를 확인할 수 있습니다.':'Map imagery could not load. Use the Google Maps link to check the location.';
+      status.hidden=false;
+    });
+    tiles.addTo(leafletMap);
   }
   leafletLayers.forEach(l=>leafletMap.removeLayer(l));
   leafletLayers=[];
