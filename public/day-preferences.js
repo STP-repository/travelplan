@@ -152,7 +152,7 @@ export function parseDayProfile(profile,{complete=false}={}) {
   if (!profile || typeof profile!=='object' || !isCalendarDate(profile.date) ||
       !['',...dayModes].includes(profile.mode) || !['',...Object.keys(dayStyles)].includes(profile.style) ||
       typeof profile.preferences!=='string' || profile.preferences.length>1200 ||
-      !Number.isInteger(profile.limit) || profile.limit<0 || profile.limit>5 ||
+      !Number.isInteger(profile.limit) || profile.limit<0 || profile.limit>8 ||
       ![profile.first,profile.last].every(value=>value==='' || time(value)) ||
       (profile.first && profile.last && profile.first>=profile.last) ||
       !profile.slots || typeof profile.slots!=='object' || Object.keys(profile.slots).some(slot=>!slotNames.includes(slot))) {
