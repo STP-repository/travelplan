@@ -582,6 +582,7 @@ async function api(method, suffix = '', body, timeout = 10000) {
 }
 function failure(error) {
   status(navigator.onLine ? error.message : 'offline');
+  byId('status').scrollIntoView({behavior:'smooth',block:'nearest'});
 }
 function mapsCredit(source) {
   if(source==='osm'){
@@ -2076,7 +2077,7 @@ form.addEventListener('submit', async event => {
   if (selectedLocation) data.location = selectedLocation;
   if (current) data.version = current.version;
   const submit = event.submitter;
-  submit.disabled = true;
+  if (submit) submit.disabled = true;
   try {
     const result = await api(id ? 'PUT' : 'POST','',data);
     if (!id) {
@@ -2086,8 +2087,9 @@ form.addEventListener('submit', async event => {
     apply(result);
     void syncWeatherWatch();
     status('saved');
+    byId('status').scrollIntoView({behavior:'smooth',block:'nearest'});
   } catch (error) { failure(error); }
-  finally { submit.disabled = false; }
+  finally { if (submit) submit.disabled = false; }
 });
 shareForm.addEventListener('submit', async event => {
   event.preventDefault();
