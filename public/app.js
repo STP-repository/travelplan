@@ -1290,6 +1290,7 @@ const mapDayColors=['#e74c3c','#2980b9','#27ae60','#8e44ad','#e67e22','#1abc9c',
 let leafletMap=null;
 let leafletLayers=[];
 let mapPreviewStops=[];
+const mapPlaceCache=new Map();
 let mapRevision=0;
 let mapController;
 const mapRouteCache=new Map();
@@ -1327,8 +1328,30 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
   }
   leafletLayers.forEach(l=>leafletMap.removeLayer(l));
   leafletLayers=[];
-  const all=mapStops(stops);
+  const all=mapStops(stops).map(stop=>{
+    const cached=mapPlaceCache.get(JSON.stringify([stop.placeId,lang]));
+    return !validMapPoint(stop)&&validMapPoint(cached)?{...stop,latitude:cached.latitude,longitude:cached.longitude,name:stop.name||cached.name}:stop;
+  });
   const filtered=filterDay?all.filter(s=>s.date===filterDay):all;
+  const unresolved=filtered.filter(s=>!validMapPoint(s)&&s.placeId);
+  if(unresolved.length){
+    void (async()=>{
+      let recovered=false;
+      for(const stop of unresolved){
+        if(controller.signal.aborted||revision!==mapRevision)return;
+        const key=JSON.stringify([stop.placeId,lang]);
+        if(mapPlaceCache.has(key))continue;
+        try{
+          const p=await provider('maps/place',{id:stop.placeId,lang},controller.signal);
+          if(controller.signal.aborted||revision!==mapRevision)return;
+          if(mapPlaceCache.size>=250)mapPlaceCache.delete(mapPlaceCache.keys().next().value);
+          mapPlaceCache.set(key,validMapPoint(p)?p:null);
+          if(validMapPoint(p))recovered=true;
+        }catch{if(!controller.signal.aborted)mapPlaceCache.set(key,null);}
+      }
+      if(recovered&&revision===mapRevision&&!controller.signal.aborted)updateItineraryLeafletMap(container,stops,location,filterDay);
+    })();
+  }
   const withCoords=filtered.filter(validMapPoint);
   if(!withCoords.length){
     if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);
@@ -1363,8 +1386,13 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
     let unavailable=0;
     for(const {prev,stop,color} of segments){
       if(controller.signal.aborted||revision!==mapRevision)return;
-      let route=stop.transfer;
+      let route=null;
       const mode=stop.mode;
+      if(prev.placeId&&stop.placeId&&mode&&stop.transfer){
+        const previewIndex=mapPreviewStops.indexOf(stop);
+        const previewPrev=mapPreviewStops[previewIndex-1];
+        if(previewIndex>0&&previewPrev?.date===stop.date&&previewPrev.placeId===prev.placeId)route=stop.transfer;
+      }
       if(!routeCoordinates(route)&&prev.placeId&&stop.placeId&&prev.placeId!==stop.placeId&&mode){
         const key=JSON.stringify([prev.placeId,stop.placeId,mode,lang]);
         try{
@@ -1398,6 +1426,9 @@ function renderSchedule() {
   directions.replaceChildren();
   if (!showDirections) setItineraryView('itinerary');
   if (!current) {
+    mapController?.abort();
+    mapRevision++;
+    mapPreviewStops=[];
     timeline.append(translated('p','empty'));
     return;
   }
@@ -1410,7 +1441,7 @@ function renderSchedule() {
     scheduleTitle.textContent=t(scheduleTitle.dataset.text);
     const mapEl=byId('itinerary-map');
     const coords=current.data.location;
-    const hasMapCoords=validMapPoint(coords) || mapStops(stops).some(validMapPoint);
+    const hasMapCoords=validMapPoint(coords) || mapStops(stops).some(s=>validMapPoint(s)||s.placeId);
     mapEl.hidden=!showDirections || !hasMapCoords;
     byId('itinerary-map-caption').hidden=!showDirections || !coords;
     if (!mapEl.hidden) updateItineraryLeafletMap(mapEl,stops,coords,itineraryDay);
@@ -2062,7 +2093,7 @@ const multiDay=initMultiDay({
     filterItineraryPreviews();
     if(itineraryView&&current&&navigator.onLine&&!offlineView){
       const mapEl=byId('itinerary-map');
-      mapEl.hidden=!(validMapPoint(current.data.location)||mapStops(current.data.stops).some(validMapPoint));
+      mapEl.hidden=!(validMapPoint(current.data.location)||mapStops(current.data.stops).some(s=>validMapPoint(s)||s.placeId));
       if(!mapEl.hidden)updateItineraryLeafletMap(mapEl,current.data.stops,current.data.location,itineraryDay);
     }
   },
@@ -2316,7 +2347,7 @@ if (favorite && current?.permission==='owner' && /^[\w-]{1,200}$/.test(favorite)
     if (ids.includes(favorite)) {
       const place=await provider('maps/place',{id:favorite,lang},new AbortController().signal);
       if (place) {
-        addStop({date:current.data.start,time:'',name:place.name,placeId:favorite,notes:''});
+        addStop({date:current.data.start,time:'',name:place.name,placeId:favorite,notes:'',latitude:place.latitude,longitude:place.longitude});
         dirty=true;
         byId('editor').setAttribute('data-expanded','');
         entries.lastElementChild?.querySelector('[data-field=time]')?.focus();
