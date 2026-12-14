@@ -324,6 +324,7 @@ function selectTravelType(type) {
   autoCampType = null;
   if (type === 'domestic') document.querySelector('.scope-rb[value="korea"]').checked=true;
   else if (type === 'overseas') document.querySelector('.scope-rb[value="overseas"]').checked=true;
+  else if (type === 'camping') document.querySelector('.scope-rb[value="korea"]').checked=true;
   else document.querySelector('.scope-rb[value="global"]').checked=true;
   renderWizard();
 }
@@ -699,9 +700,15 @@ async function fetchSuggestions(start, end,more=false) {
   if (isAutoAutocamp) {
     const viewLabels={sea_view:'바다뷰',mountain_view:'마운틴뷰',forest:'숲속',valley:'계곡',lake_view:'호수뷰',riverside:'강변',island:'섬',sunrise_sunset:'일출·일몰',stargazing:'별보기'};
     const moodLabels={quiet:'조용한',family:'가족',no_kids:'노키즈',solo:'혼자',couple:'커플',pet_friendly:'반려동물',healing:'힐링',wide_spacing:'넓은간격',private_site:'독립사이트',hidden_gem:'숨은명소',budget:'가성비',good_facilities:'시설좋은'};
+    const facilityLabels={private_toilet:'개별화장실',private_shower:'개별샤워실',electricity:'전기',bbq:'바비큐',water_tap:'개별수도',car_access:'차량옆주차',store:'매점',wifi:'와이파이'};
     const checkedViews=[...byId('camping-view-chips').querySelectorAll('input:checked')].map(cb=>viewLabels[cb.value]??cb.value);
     const checkedMoods=[...byId('camping-mood-chips').querySelectorAll('input:checked')].map(cb=>moodLabels[cb.value]??cb.value);
-    const campConditions=[...(checkedViews.length?[`전망: ${checkedViews.join(', ')}`]:[]),...(checkedMoods.length?[`분위기: ${checkedMoods.join(', ')}`]:[])];
+    const checkedFacilities=[...byId('camping-facility-chips').querySelectorAll('input:checked')].map(cb=>facilityLabels[cb.value]??cb.value);
+    const campConditions=[
+      ...(checkedViews.length?[`전망: ${checkedViews.join(', ')}`]:[]),
+      ...(checkedMoods.length?[`분위기: ${checkedMoods.join(', ')}`]:[]),
+      ...(checkedFacilities.length?[`편의시설: ${checkedFacilities.join(', ')}`]:[]),
+    ];
     const condText=campConditions.length?` (${campConditions.join(' / ')})` :'';
     prefs=(lang==='ko'?`오토캠핑 추천${condText}${peopleText?`, ${peopleText}`:''}`:
       `Auto-camping recommendation${condText}${people>1?`, ${people} people`:''}`);
@@ -710,7 +717,12 @@ async function fetchSuggestions(start, end,more=false) {
   const foodTypes=mode===0 ? [] : getSelectedFoods();
   const isAutoBackpack = mode===0 && (autoTravelType==='backpacking' || (autoTravelType==='camping' && autoCampType==='backpacking'));
   const backpacking=(mode===4 || isAutoBackpack) ? {
-    focus:byId('backpack-focus').value,transport:byId('backpack-transport').value,toilet:byId('backpack-toilet').checked,
+    focus:byId('backpack-focus').value,
+    transport:byId('backpack-transport').value,
+    toilet:byId('backpack-toilet').checked,
+    ...(byId('backpack-difficulty')?.value && byId('backpack-difficulty').value!=='any' ? {difficulty:byId('backpack-difficulty').value} : {}),
+    ...(byId('backpack-ferry')?.value && byId('backpack-ferry').value!=='any' ? {ferry:byId('backpack-ferry').value} : {}),
+    ...(byId('backpack-legal')?.checked ? {legalOnly:true} : {}),
   } : null;
   const analysis=confirmedAnalysis();
 
@@ -810,6 +822,7 @@ function renderCandidates(start, end) {
         ${c.backpacking ? renderBackpacking(c.backpacking,loc,start,end) : ''}
         <p class="rec-weather" data-forecast-index="${i}"${tempStr || rainStr?'':' hidden'}><small>${tempStr ? '🌡 '+tempStr : ''}${tempStr && rainStr ? ' · ' : ''}${rainStr ? '☔ '+rainStr : ''}</small></p>
         <p class="rec-duration muted"><small>${durationText}</small></p>
+        <div class="rec-video" id="rec-video-${i}"></div>
         <button class="primary rec-select-btn" data-idx="${i}"${c.backpacking && c.backpacking.status!=='found'?' disabled':''}>${t('recSelect')}</button>
       </div>
     </div>`;
@@ -818,6 +831,7 @@ function renderCandidates(start, end) {
     btn.addEventListener('click', () => selectCandidate(+btn.dataset.idx, start, end));
   });
   byId('rec-grid').querySelectorAll('.rec-photo-gallery').forEach(gallery=>galleryObserver.observe(gallery));
+  candidates.forEach((c,i) => void loadCardVideo(c.location ?? c, i));
 }
 
 async function loadCardForecast(candidate,start,end,signal) {
@@ -840,6 +854,24 @@ async function loadCardForecast(candidate,start,end,signal) {
       target.querySelector('small').textContent=values.join(' · ');
       target.hidden=false;
     }
+  } catch {}
+}
+
+async function loadCardVideo(loc, idx) {
+  const container = byId(`rec-video-${idx}`);
+  if (!container) return;
+  try {
+    const params = new URLSearchParams({name: loc.name, lang});
+    const r = await fetch('/api/video?'+params, {signal: AbortSignal.timeout(8000)});
+    if (!r.ok || !container.isConnected) return;
+    const data = await r.json();
+    if (!data?.videoId || !container.isConnected) return;
+    const a = document.createElement('a');
+    a.href = `https://www.youtube.com/watch?v=${encodeURIComponent(data.videoId)}`;
+    a.target = '_blank'; a.rel = 'noopener';
+    a.className = 'rec-video-link';
+    a.textContent = `▶ ${data.title ?? (lang==='ko'?'여행 영상 보기':'Watch travel video')}`;
+    container.appendChild(a);
   } catch {}
 }
 

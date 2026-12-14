@@ -116,7 +116,7 @@ export function makePlanner(maps,request) {
       'For food slots in Korean cities, use specific category terms that reflect local cuisine: 한식당 for Korean food, 카페 for cafe, 횟집 for seafood/sashimi, 국밥 for soup rice, 분식 for snack food. Mention the local specialty in preferences if known.',
       ...(mealTypes.length ? [`Requested food types for meal slots: ${mealTypes.join(', ')}. For every breakfast/lunch/dinner slot, use a query that matches one of these food types. Rotate through the types across meals.`] : []),
       ...(primaryPurpose==='food' ? [
-        'FOOD TRIP — plan a full food-focused day, not just 3 meals. Structure the day as: breakfast → morning café or bakery (카페, 베이커리) → lunch → afternoon market or street food (전통시장, 먹거리 거리, 간식가게, 길거리음식) → dinner → evening dessert café or night market or pojangmacha (야시장, 포장마차, 디저트 카페) if time allows. Aim for 5–7 visits. Vary food genres, neighborhoods, and formats so meals and snacks do not repeat the same cuisine. All time slots can use food-related queries. Do NOT put tourist attractions in a food trip schedule.',
+        'FOOD TRIP — plan a full food-focused day, not just 3 meals. Structure the day as: breakfast → morning café or bakery (카페, 베이커리) → lunch → afternoon market or street food (전통시장, 먹거리 거리, 간식가게, 길거리음식) → dinner → evening dessert café or night market or pojangmacha (야시장, 포장마차, 디저트 카페) if time allows. Aim for 5–7 visits. Vary food genres, neighborhoods, and formats so meals and snacks do not repeat the same cuisine. Food-related queries dominate all slots. Avoid large tourist attractions and museums, but a brief scenic walk (산책로, 해변 산책, 시장 골목) between meals is acceptable if it fits naturally.',
       ] : primaryPurpose==='sightseeing' ? [
         'SIGHTSEEING TRIP — plan 2–4 landmark or attraction visits balanced with meals and a café break. Morning and afternoon sightseeing, meals at local restaurants. Activity slots use attraction or landmark queries; meal slots use food venue queries.',
       ] : primaryPurpose==='rest' ? [
@@ -127,7 +127,7 @@ export function makePlanner(maps,request) {
       'Vary activities across days of a multi-day trip: use different meal styles, different neighborhoods, and mix outdoor/indoor/cultural visits.',
       'Leave room for transit or walking between visits. Do not assert opening hours, prices, available tickets, or route details.',
       ...(primaryPurpose==='food' ? [
-        'SLOT RULE: breakfast, lunch, and dinner MUST use food venue queries. All other slots (morning, afternoon, evening) also use food-related queries: café, bakery, market, street food, night market, pojangmacha. Never put tourist attractions, museums, or parks in a food trip schedule.',
+        'SLOT RULE: breakfast, lunch, and dinner MUST use food venue queries. Morning/afternoon/evening slots should use food-related queries (café, bakery, market, street food, night market, pojangmacha) as the default. A short scenic walk or promenade (산책로, 해변, 공원 산책) is allowed in one non-meal slot if it naturally connects meals. Avoid large theme parks, museums, or indoor tourist attractions.',
       ] : [
         'STRICT SLOT RULES: (1) breakfast/lunch/dinner slots MUST use food venue queries — never tourist attractions, parks, museums, or transport. (2) Sightseeing/activity slots MUST use attraction or landmark queries — never restaurants or cafes. Use each chosen slot for its purpose only.',
       ]),

@@ -84,8 +84,19 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
               'PURPOSE: rest and relaxation trip. Recommend destinations known for spas, healing, beaches, scenic nature, or peaceful resorts. photoKind MUST be "attraction" for every entry. photoTopics should focus on relaxing or scenic venues.',
             ] : []),
             ...(input.backpacking?[
-              'This is a backpacking trip. Prefer populated bases NEAR established official campsites. Only recommend cities where actual legal campsites are known to exist nearby. If focus is island, only suggest towns on islands with known camping access, not mainland cities with ferry ports. Use transport preference (transit means public transport plus walking) when ranking.',
+              'This is a backpacking trip. Prefer populated bases NEAR established official campsites. Only recommend cities where actual legal campsites are known to exist nearby.',
+              input.backpacking.focus==='island' ? 'Focus: island camping. Only suggest towns on islands with known camping access, not mainland cities with ferry ports.' :
+                input.backpacking.focus==='mountain' ? 'Focus: mountain/trail camping. Only suggest cities near established mountain trails or backcountry camping areas (e.g., near national park trailheads).' : '',
+              input.backpacking.transport==='transit' ? 'Transport: public transport and walking only (no car). Prioritize destinations reachable by bus, train, or ferry from major cities.' : '',
+              input.backpacking.ferry==='required' ? 'Ferry access required: only suggest island or coastal destinations reachable by ferry.' : '',
+              input.backpacking.ferry==='none' ? 'No ferry: exclude island destinations that require a ferry to reach the campsite.' : '',
+              input.backpacking.difficulty==='easy' ? 'Terrain difficulty: easy, flat walking paths suitable for beginners.' :
+                input.backpacking.difficulty==='hard' ? 'Terrain difficulty: challenging mountain terrain, steep trails.' : '',
               'Do not claim camping is permitted outside official campsites or that a campsite has toilets, food, or a verified route. Facility checks are separate.',
+            ].filter(Boolean):[]),
+            ...((!input.backpacking && typeof input.preferences === 'string' && /오토캠핑/.test(input.preferences)) ? [
+              'PURPOSE: auto-camping trip. Recommend Korean destinations well-known for quality auto-campsites with vehicle access. Consider areas like 강원도 (coastal and mountain), 충남·전남 (sea-view), 경남 (valley and sea). Match the requested view, atmosphere, and facilities from the user\'s conditions. Avoid urban areas with no campsite infrastructure.',
+              'photoKind MUST be "attraction" for every entry. photoTopics should focus on natural scenery, campsites, or outdoor recreation areas near the recommended city.',
             ]:[]),
           ].join(' '),
     });

@@ -93,8 +93,8 @@ main{max-width:1220px;margin:auto;padding:0 24px 80px}
 
 /* ── AI 자동 추천: travel type cards ── */
 .auto-type-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 8px}
-.auto-type-card{text-align:left;padding:22px 16px;display:grid;gap:6px;border:1px solid #dce5df;background:white;border-radius:16px;cursor:pointer;transition:border-color .15s,background .15s;min-height:120px}
-.auto-type-card:hover{border-color:#16765d;background:#f0faf5}
+.auto-type-card,.camp-type-card{text-align:left;padding:22px 16px;display:grid;gap:6px;border:1px solid #dce5df;background:white;border-radius:16px;cursor:pointer;transition:border-color .15s,background .15s;min-height:120px}
+.auto-type-card:hover,.camp-type-card:hover{border-color:#16765d;background:#f0faf5}
 .auto-type-icon{font-size:28px}
 .auto-type-name{font-size:16px;font-weight:800;color:#0d2820;line-height:1.3}
 .auto-type-sub{font-size:12px;color:#67766e;line-height:1.4}
@@ -123,6 +123,11 @@ label>span{display:block;font-weight:600;font-size:14px;margin-bottom:5px;color:
 .scope-opt:has(.scope-rb:checked){background:#16765d;color:white;border-color:#16765d}
 .scope-rb{position:absolute;opacity:0;width:1px;height:1px;min-height:0;pointer-events:none}
 .scope-opt:focus-within{outline:2px solid #12634e;outline-offset:2px}
+
+/* ── YouTube video link in rec card ── */
+.rec-video{margin:8px 0 4px}
+.rec-video-link{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#c00;text-decoration:none;font-weight:600}
+.rec-video-link:hover{text-decoration:underline}
 
 /* ── Check line ── */
 .checkline{display:flex;align-items:center;gap:8px;color:#16765d;font-size:13px;font-weight:600;margin:16px 0 10px}
@@ -460,14 +465,23 @@ label>span{display:block;font-weight:600;font-size:14px;margin-bottom:5px;color:
         <label class="check-option"><input id="backpack-enabled" type="checkbox"><span id="backpack-enabled-label">백패킹 조건 적용</span></label>
         <div id="backpack-options" hidden>
           <div class="formgrid">
-            <label><span id="backpack-focus-label">여행지 유형</span><select id="backpack-focus">
-              <option value="any">전체</option><option value="camp_site">캠핑장 위주</option><option value="island">섬 위주</option>
+            <label><span id="backpack-focus-label">목적지 유형</span><select id="backpack-focus">
+              <option value="any">전체</option><option value="camp_site">캠핑장 위주</option><option value="island">섬 위주</option><option value="mountain">산·트레일 위주</option>
             </select></label>
             <label><span id="backpack-transport-label">이동 방식</span><select id="backpack-transport">
-              <option value="any">모두 표시</option><option value="transit">대중교통·도보</option><option value="driving">자차</option>
+              <option value="any">모두 표시</option><option value="transit">대중교통·도보 (뚜벅이)</option><option value="driving">자차</option>
             </select></label>
           </div>
-          <label class="check-option"><input id="backpack-toilet" type="checkbox"><span id="backpack-toilet-label">화장실이 등록된 캠핑장만</span></label>
+          <div class="formgrid">
+            <label><span id="backpack-difficulty-label">도보 난이도</span><select id="backpack-difficulty">
+              <option value="any">무관</option><option value="easy">쉬움 (평탄한 길)</option><option value="moderate">보통 (약간의 경사)</option><option value="hard">어려움 (험한 산길)</option>
+            </select></label>
+            <label><span id="backpack-ferry-label">여객선 접근</span><select id="backpack-ferry">
+              <option value="any">무관</option><option value="required">여객선 필요</option><option value="none">여객선 없이</option>
+            </select></label>
+          </div>
+          <label class="check-option"><input id="backpack-toilet" type="checkbox"><span id="backpack-toilet-label">화장실이 등록된 야영지만</span></label>
+          <label class="check-option"><input id="backpack-legal" type="checkbox"><span id="backpack-legal-label">합법 야영 허용 장소만</span></label>
         </div>
       </details>
 
@@ -504,6 +518,19 @@ label>span{display:block;font-weight:600;font-size:14px;margin-bottom:5px;color:
               <label class="chip"><input type="checkbox" value="hidden_gem"><span>숨은명소</span></label>
               <label class="chip"><input type="checkbox" value="budget"><span>가성비</span></label>
               <label class="chip"><input type="checkbox" value="good_facilities"><span>시설좋은</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="style-group">
+            <legend id="camping-facility-title">편의시설</legend>
+            <div class="style-chips" id="camping-facility-chips">
+              <label class="chip"><input type="checkbox" value="private_toilet"><span>개별 화장실</span></label>
+              <label class="chip"><input type="checkbox" value="private_shower"><span>개별 샤워실</span></label>
+              <label class="chip"><input type="checkbox" value="electricity"><span>전기 콘센트</span></label>
+              <label class="chip"><input type="checkbox" value="bbq"><span>바비큐 가능</span></label>
+              <label class="chip"><input type="checkbox" value="water_tap"><span>개별 수도</span></label>
+              <label class="chip"><input type="checkbox" value="car_access"><span>차량 옆 주차</span></label>
+              <label class="chip"><input type="checkbox" value="store"><span>매점·편의점</span></label>
+              <label class="chip"><input type="checkbox" value="wifi"><span>와이파이</span></label>
             </div>
           </fieldset>
         </div>
