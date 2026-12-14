@@ -7,8 +7,9 @@ for (const [lang,width,height] of [['ko',320,568],['en',1366,768]]) {
    let request;
    await page.route('**/api/suggestions',route=>{
      request=route.request().postDataJSON();
-     return route.fulfill({json:{candidates:[{location:{name:'Jeju',countryCode:'KR',latitude:33.5,longitude:126.5},
+     return route.fulfill({json:{candidates:[{location:{id:1846266,name:'Jeju',countryCode:'KR',latitude:33.5,longitude:126.5,timezone:'Asia/Seoul'},
        reason:'Jeju',backpacking:{status:'found',sites:[{name:'캠핑장',latitude:33.4,longitude:126.4,toilets:'yes',
+         checkIn:'14:00',checkOut:'12:00',
          source:'https://www.openstreetmap.org/node/1',booking:{status:'unknown',url:'https://reservation.knps.or.kr/reservation/searchCampRemainSite.do'},
          food:[{name:'주변 식당',km:1.2,source:'https://www.openstreetmap.org/node/2'}]}]}}]}});
    });
@@ -37,6 +38,17 @@ for (const [lang,width,height] of [['ko',320,568],['en',1366,768]]) {
    expect(request.backpacking).toEqual({focus:'island',transport:lang==='ko'?'transit':'driving',toilet:true});
    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
    await page.screenshot({path:info.outputPath(`backpacking-${lang}.png`),fullPage:true});
+   if (lang==='ko') {
+     const pending=page.waitForResponse(res=>new URL(res.url()).pathname==='/api/trips' && res.request().method()==='POST');
+     await card.locator('.rec-select-btn').click();
+     const saved=await pending;
+     expect(saved.status()).toBe(201);
+     expect(saved.request().postDataJSON()).toMatchObject({destination:'캠핑장',stops:[
+       {name:'캠핑장',date:'2099-11-01',time:'14:00',protection:'fixed'},
+       {name:'캠핑장',date:'2099-11-02',time:'12:00',protection:'fixed'},
+     ]});
+     await expect(page).toHaveURL(/\/planner#/);
+   }
  });
 }
 

@@ -32,9 +32,12 @@ export function makeOfficialCamping(fetcher=fetch) {
       const toilet=entry.facility.test(html) || (more.includes('고사포1') && entry.facility.test(more));
       const price=html.match(/자동차야영지(?:\([^)]*\))?\s+([\d,]+)원\s+([\d,]+)원\s*([^\n]{0,36})/u);
       const vehicleVerified=entry.car===true && /자동차\s*(?:야영지|영지)/u.test(html);
+      const arrival=html.match(/입\s*\/\s*퇴실시간.{0,100}?오후\s*(\d{1,2})시\s*~\s*익일\s*(?:오전|낮)\s*(\d{1,2})시\s*\(정오\)/u);
+      const checkIn=arrival && Number(arrival[1])<12 && Number(arrival[1])>0 ? `${Number(arrival[1])+12}:00` : null;
       return [{name:lang==='ko'?entry.name:entry.nameEn,address:entry.address,phone:entry.phone,
         source,sourceLabel:'KNPS',toilets:toilet?'yes':'unknown',food:[],checkedAt:new Date().toISOString(),
         vehicleVerified,facilities:vehicleVerified && /전기(?:제공|사용료\s*포함)/u.test(price?.[3] ?? '')?{electricity:'verified'}:{},
+        ...(checkIn && arrival[2]==='12'?{checkIn,checkOut:'12:00'}:{}),
         ...(price && vehicleVerified?{price:{weekday:Number(price[2].replaceAll(',','')),peak:Number(price[1].replaceAll(',',''))}}:{}),
         ...(entry.extra && toilet?{facilitySource:entry.extra}:{}),
         booking:{status:'unknown',url:remain}}];

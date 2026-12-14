@@ -5,13 +5,15 @@ import {makeOsmProvider} from '../osm.mjs';
 test('official auto-camping lookup separates site rates from booking availability',async()=>{
   const official=makeOfficialCamping(async url=>{
     assert.equal(new URL(url).searchParams.get('deptId'),'B051007');
-    return new Response('<h4>덕유대2 야영장</h4><p>전북 무주군 설천면 삼공리 산 60-5</p><p>자동차야영지(B~H구역) 30,000원 20,000원 전기제공</p><p>화장실 2동</p>');
+    return new Response('<h4>덕유대2 야영장</h4><p>전북 무주군 설천면 삼공리 산 60-5</p><p>입/퇴실시간 오후 2시~ 익일 낮 12시(정오)</p><p>자동차야영지(B~H구역) 30,000원 20,000원 전기제공</p><p>화장실 2동</p>');
   });
   const [site]=await official({name:'무주군',timezone:'Asia/Seoul'},'ko',{kind:'autocamp'});
   assert.equal(site.vehicleVerified,true);
   assert.deepEqual(site.facilities,{electricity:'verified'});
   assert.deepEqual(site.price,{weekday:20000,peak:30000});
   assert.equal(site.booking.status,'unknown');
+  assert.equal(site.checkIn,'14:00');
+  assert.equal(site.checkOut,'12:00');
 });
 
 const center={latitude:34.8,longitude:127.7};

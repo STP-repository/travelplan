@@ -2373,12 +2373,14 @@ if (itineraryView && current?.permission==='owner' && id && !current.data.stops.
   const draftKey='draft-selection:'+id;
   const saved=sessionStorage.getItem(draftKey);
   if (saved) {
+    const settings=JSON.parse(saved);
     const preview=byId('itinerary-preview');
     preview.append(byId('multi-status'),byId('multi-results'));
     byId('itinerary-preview-actions').append(byId('multi-cancel'),byId('multi-apply'));
     preview.hidden=false;
     const prefs=current.data.travelPreferences;
     const request=[
+      settings.camping && 'Keep the selected campsite as the base. Only suggest practical nearby stops fitting the camping trip.',
       prefs?.analysis?.required && 'Required: '+prefs.analysis.required,
       prefs?.analysis?.excluded && 'Exclude: '+prefs.analysis.excluded,
       prefs?.analysis?.daily && 'Daily requests: '+prefs.analysis.daily,
@@ -2387,11 +2389,11 @@ if (itineraryView && current?.permission==='owner' && id && !current.data.stops.
     ].filter(Boolean).join('\n').slice(0,1200);
     const retry=byId('itinerary-regenerate');
     retry.addEventListener('click',()=>{
-      byId('itinerary-batch').hidden=!multiDay.startRecommendation(JSON.parse(saved),request);
+      byId('itinerary-batch').hidden=!multiDay.startRecommendation(settings,request);
       sessionStorage.setItem(draftKey+'-started','1');
     });
     retry.hidden=false;
-    if (!sessionStorage.getItem(draftKey+'-started')) retry.click();
+    if (!settings.camping && !sessionStorage.getItem(draftKey+'-started')) retry.click();
   }
 }
 try {

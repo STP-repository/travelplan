@@ -870,6 +870,7 @@ function renderCandidates(start, end) {
         <p class="rec-weather" data-forecast-index="${i}"${tempStr || rainStr?'':' hidden'}><small>${tempStr ? '🌡 '+tempStr : ''}${tempStr && rainStr ? ' · ' : ''}${rainStr ? '☔ '+rainStr : ''}</small></p>
         <p class="rec-duration muted"><small>${durationText}</small></p>
         <div class="rec-video" id="rec-video-${i}"></div>
+        ${c.backpacking?.sites?.length?`<label>${lang==='ko'?'일정에 넣을 야영장':'Campsite for your itinerary'}<select class="rec-campsite">${c.backpacking.sites.map((site,index)=>`<option value="${index}">${esc(site.name)}</option>`).join('')}</select></label>`:''}
         <button class="primary rec-select-btn" data-idx="${i}"${c.backpacking && c.backpacking.status!=='found'?' disabled':''}>${t('recSelect')}</button>
       </div>
     </div>`;
@@ -1022,6 +1023,8 @@ async function selectCandidate(idx, start, end) {
   }
   const loc = c.location ?? c;
   const btn = byId('rec-grid').querySelectorAll('.rec-select-btn')[idx];
+  const siteIndex=Number(btn?.closest('.rec-card')?.querySelector('.rec-campsite')?.value ?? 0);
+  const site=c.backpacking?.sites?.[siteIndex];
   const plan=readPlanSettings();
   if (!plan) {
     byId('rec-status').textContent=t('recPlanInvalid');
@@ -1034,7 +1037,7 @@ async function selectCandidate(idx, start, end) {
 
   try {
     const body = {
-      destination: loc.name, start, end, stops: [],
+      destination: site?.name ?? loc.name, start, end, stops: [],
       location: { id: loc.id, name: loc.name, region: loc.region ?? '', latitude: loc.latitude, longitude: loc.longitude, timezone: loc.timezone },
     };
     const styles=getSelectedStyles();
@@ -1043,6 +1046,16 @@ async function selectCandidate(idx, start, end) {
     const request=byId('prefs-input').value.trim();
     const analysis=confirmedAnalysis();
     const transport=isAutocampMode()?'driving':byId('backpack-transport').value;
+    if (site) {
+      const notes=[site.address,site.source,site.booking?.url,lang==='ko'?'예약 가능 여부는 공식 예약처에서 확인하세요.':'Confirm availability with the operator.'].filter(Boolean).join('\n');
+      const position=Number.isFinite(site.latitude) && Number.isFinite(site.longitude)?{latitude:site.latitude,longitude:site.longitude}:{};
+      const stay={name:site.name,notes,protection:'fixed',...position};
+      if (site.checkIn) body.stops.push({...stay,date:start,time:site.checkIn});
+      if (site.checkOut && end>start) body.stops.push({...stay,date:end,time:site.checkOut});
+      if (transport==='driving') plan.mode='DRIVE';
+      if (transport==='transit') plan.mode='TRANSIT';
+      plan.camping=true;
+    }
     if (styles.length || foodTypes.length || request || analysis || (c.backpacking && transport!=='any')) {
       body.travelPreferences={styles,request,...(analysis?{analysis}:{}),...(foodTypes.length?{foodTypes}:{}),
         ...(c.backpacking && transport!=='any'?{transport:[transport==='driving'?'car':'public']}:{}),
@@ -1055,7 +1068,7 @@ async function selectCandidate(idx, start, end) {
       const campSubLabel=autoCampType==='autocamp'?(lang==='ko'?'오토캠핑':'auto-camping'):autoCampType==='backpacking'?(lang==='ko'?'백패킹':'backpacking'):'';
       const typeName=((typeNames[lang]??typeNames.ko)[autoTravelType]??'')+(campSubLabel?` (${campSubLabel})` : '');
       const peopleStr=people>1?(lang==='ko'?`, ${people}명`:`, ${people} people`):'';
-      body.travelPreferences={...(body.travelPreferences??{}),request:typeName+peopleStr};
+      body.travelPreferences={...(body.travelPreferences??{}),request:[typeName+peopleStr,request].filter(Boolean).join('\n')};
     }
     if (origin) body.tripDetails={origin};
     const r = await fetch('/api/trips', {
