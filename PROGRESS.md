@@ -41,3 +41,11 @@
 - R09.1 (일부) — store.mjs에 account 열 추가(마이그레이션), create/listAccount/deleteTrip/duplicateTrip 구현. router.mjs에 DELETE /api/trips/:id 및 POST /api/trips/:id/duplicate 추가. app.js의 내 일정 목록에 삭제·복제 버튼 추가. KO/EN 번역 추가.
 - npm test 31개 통과, Edge 34개 통과. R14.3 그룹 UI 회귀 1개 수정(summary 선택자 :scope 한정). 실제 계정 연결(Cloudflare Access 또는 로컬 비밀번호) 및 운영 배포는 미검증.
 - 다음 구현은 R04 미디어(장소 사진·영상 연동), R15 날짜별 그리드 뷰, R09 삭제 권한 UX 개선, 운영 Cloudflare Access 연동 검증이다.
+
+
+## 지도 복구 및 일정 개수 검증 — 2026-12-14
+
+- R07 부분 구현: Leaflet/OSM CSP, 목적지 중심 표시, 좌표 유지·누락 좌표 조회, 날짜별 번호/색상, OSM 실제 경로 형상, 초안 표시. Google 공급자 계약은 기존대로 유지하고 Google 콘텐츠를 OSM 지도에 그리지 않는다. Google 내부 지도 별도 연동은 미완료.
+- R15 부분 구현: UI/API 최대 8개와 날짜별 설정 검증 한도 통일. 회귀 테스트 추가.
+- 제한된 실행 검사: 실제 수정 소스에서 추출한 지도 함수 8개 조건과 날짜별 개수 7개 조건을 JS 실행으로 확인. 변경한 앱/다일 UI/라우터/날짜 설정 파일의 모듈 본문 구문 분석 통과. 전체 npm/Playwright 및 외부 지도 실연동은 미실행.
+- 외부 차단: 실행 환경의 GitHub DNS 실패, Node 22(프로젝트 요구 24 이상), 운영 사이트 및 /api/build 접근 불가. public/planner.html 조회 404(배포본 존재 여부 미확인). 운영본 병합·배포하지 않음.
