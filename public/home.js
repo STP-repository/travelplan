@@ -925,7 +925,7 @@ function renderBackpacking(data,location,start,end) {
 function readPlanSettings() {
   const first=byId('rec-plan-first').value,last=byId('rec-plan-last').value;
   const mode=byId('rec-plan-mode').value,limit=Number(byId('rec-plan-count').value);
-  return first && last && first<last && mode && Number.isInteger(limit) && limit>=1 && limit<=5 ?
+  return first && last && first<last && mode && Number.isInteger(limit) && limit>=1 && limit<=8 ?
     {first,last,mode,limit} : null;
 }
 
