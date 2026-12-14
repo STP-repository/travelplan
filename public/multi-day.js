@@ -408,7 +408,7 @@ export function initMultiDay(ui) {
       results.append(panel);
     }
     applyButton.hidden=![...previews.values()].some(entry=>entry.result?.visits.length);
-    ui.onPreview?.();
+    ui.onPreview?.([...previews.values()].flatMap(entry=>entry.result?.visits ?? []));
   }
   byId('multi-select-all').addEventListener('click',()=>selectAllDates(true));
   byId('multi-deselect-all').addEventListener('click',()=>selectAllDates(false));
