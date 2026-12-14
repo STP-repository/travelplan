@@ -668,7 +668,7 @@ async function createDirectTrip(start, end, analysis) {
       const choices=await searchDest(destName);
       const exact=choices.filter(item=>item.name.normalize('NFKC').toLowerCase()===destName.normalize('NFKC').toLowerCase());
       if (exact.length===1) locationData=exact[0];
-      else if (choices.length===1) locationData=choices[0];
+      else if (!analysis && choices.length===1) locationData=choices[0];
       else if (analysis) {await fetchSuggestions(start,end);return;}
       else {showFormError(t(choices.length?'destChoose':'aiGeoError'));return;}
     }
@@ -695,6 +695,7 @@ async function fetchSuggestions(start, end,more=false) {
   suggestController?.abort();
   suggestController = new AbortController();
   const activeRequest=suggestController;
+  let destinationLocked=false;
   const requestStarted=performance.now();
   if (!more) suggestedLocations.clear();
   showRecommend();
@@ -778,9 +779,11 @@ async function fetchSuggestions(start, end,more=false) {
     if (!r.ok) {
       const e = await r.json().catch(() => ({}));
       const serverToKey = {freeAiSetup:'aiSetup', aiSetup:'aiSetup', aiBusy:'aiBusy', aiQuota:'aiQuota', aiTimeout:'aiTimeout', aiGeoError:'aiGeoError',
-        recommendationPlacesUnavailable:'recommendationPlacesUnavailable'};
+        recommendationPlacesUnavailable:'recommendationPlacesUnavailable',fixedDestinationUnavailable:'aiGeoError'};
       const key = serverToKey[e.error] ?? (r.status===504?'aiTimeout':'aiError');
-      byId('rec-status').textContent = t(key);
+      byId('rec-status').textContent = e.error==='fixedDestinationUnavailable'
+        ? (lang==='ko'?'지정한 목적지를 확인하지 못했습니다. 지역명이나 국내·해외 설정을 확인해 주세요.':'The specified destination could not be verified. Check its name and the travel region.')
+        : t(key);
       retry.hidden=r.status<500 && r.status!==429;
       return;
     }
@@ -792,6 +795,8 @@ async function fetchSuggestions(start, end,more=false) {
       retry.hidden=false;
       return;
     }
+    destinationLocked=data.fixedDestination===true;
+    if (destinationLocked) suggestedLocations.clear();
     const next=received.filter(candidate=>candidate?.location && !suggestedLocations.has(candidate.location.id));
     if (more && !next.length) {
       byId('rec-status').textContent=t('recNoMore');
@@ -799,7 +804,7 @@ async function fetchSuggestions(start, end,more=false) {
     }
     candidates=next;
     for (const candidate of candidates) suggestedLocations.set(candidate.location.id,candidate.location.name);
-    if (!fixedDestination) {
+    if (!fixedDestination && !data.fixedDestination) {
       try {
         const recent=JSON.stringify([...suggestedLocations].slice(-25));
         sessionStorage.setItem(historyKey,recent);
@@ -830,7 +835,7 @@ async function fetchSuggestions(start, end,more=false) {
     byId('rec-status').textContent = t(err.name==='TimeoutError'?'aiTimeout':err instanceof TypeError?'networkError':'aiError');
     retry.hidden=false;
   } finally {
-    if (activeRequest===suggestController && !activeRequest.signal.aborted) byId('rec-more').hidden=!suggestedLocations.size;
+    if (activeRequest===suggestController && !activeRequest.signal.aborted) byId('rec-more').hidden=destinationLocked || !suggestedLocations.size;
   }
 }
 

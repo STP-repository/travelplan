@@ -231,6 +231,24 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       ...(campingNotes.length?{campingNotes}:{}),attemptedCities:[...keep.values()].map(item=>item.location)};
   }
   return async function suggest(input,signal,timing) {
+    const stated=input.preferences?.match(/(?:^|[\s,])([가-힣]{2,24}?)(?:으?로)\s*(?:가고\s*싶|가려고|여행(?:하고|을\s*가고)|떠나고\s*싶)/u)?.[1];
+    const destination=(input.analysis?.destination || stated)?.trim();
+    if (destination) {
+      const norm=value=>value.normalize('NFKC').trim().toLowerCase().replace(/(?:특별자치시|광역시|특별시|시|군)$/u,'');
+      const qualified=destination.match(/^[가-힣]+(?:도|시)\s+([가-힣]+)$/u);
+      const target=norm(qualified?.[1] ?? destination);
+      const country=input.scope==='korea'?'KR':undefined;
+      const matches=await weather.search(destination,input.lang,country).catch(()=>[]);
+      signal?.throwIfAborted();
+      const exact=matches.filter(city=>(norm(city.name)===norm(destination) || norm(city.name)===target) &&
+        (input.scope==='global' || (input.scope==='korea')===(city.countryCode==='KR')));
+      const location=exact.length===1?exact[0]:null;
+      if (!location) throw fault(422,'fixedDestinationUnavailable');
+      const camping=input.backpacking ? await checkBackpacking(backpackingProvider,location,input.lang,input.backpacking,officialCamping) : null;
+      if (camping && camping.status!=='found') return {fixedDestination:true,candidates:[],incomplete:false,campingNotes:[{location,backpacking:camping}]};
+      const reason=input.lang==='ko'?'요청에 지정한 목적지입니다.':'This is the destination specified in your request.';
+      return {fixedDestination:true,candidates:[{location,reason,...(camping?{backpacking:camping}:{})}],incomplete:false};
+    }
     let initial;
     try {initial=await suggestOnce(input,signal,timing,false);}
     catch(error) {
