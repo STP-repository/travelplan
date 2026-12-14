@@ -195,7 +195,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
     };
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src https://www.google.com https://www.openstreetmap.org https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com https://upload.wikimedia.org https://thumb.wikimedia.org https://i.ytimg.com");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src https://www.google.com https://www.openstreetmap.org https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com https://upload.wikimedia.org https://thumb.wikimedia.org https://i.ytimg.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com");
     try {
       const {pathname,searchParams} = new URL(req.url, 'http://localhost');
       if (req.method==='GET' && regionalPhotoAssets.has(pathname)) {
