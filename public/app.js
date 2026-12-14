@@ -652,7 +652,7 @@ function stopSearch(row, stop) {
     if (id) row.dataset.placeId = id;
     else delete row.dataset.placeId;
     delete row.dataset.latitude; delete row.dataset.longitude;
-    if (id && Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
+    if (id && /^(osm_|official_)/.test(id) && Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
       row.dataset.latitude=String(place.latitude); row.dataset.longitude=String(place.longitude);
     }
     name.required = !id;
@@ -1165,7 +1165,7 @@ function addStop(stop = {date:form.elements.start.value,time:'09:00',name:'',not
   const row = node('div');
   row.className = 'entry';
   if (stop.mode) row.dataset.mode = stop.mode;
-  if (Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)) {
+  if (openMapPlace(stop) && Number.isFinite(stop.latitude) && Number.isFinite(stop.longitude)) {
     row.dataset.latitude=String(stop.latitude); row.dataset.longitude=String(stop.longitude);
   }
   for (const [field,type,max] of [['date','date'],['time','time'],['endTime','time'],['name','text',400],['notes','textarea',2000]]) {
@@ -1309,7 +1309,9 @@ function mapStops(stops){
   }
   return [...combined.values()].sort((a,b)=>(a.date+' '+a.time).localeCompare(b.date+' '+b.time));
 }
+const openMapPlace=p=>!p?.placeId||/^(osm_|official_)/.test(p.placeId);
 function routeCoordinates(route){
+  if(route?.sourceKind!=='osm')return null;
   const points=route?.geometry?.type==='LineString'?route.geometry.coordinates:null;
   if(!Array.isArray(points)||points.length<2||!points.every(p=>Array.isArray(p)&&validMapPoint({latitude:p[1],longitude:p[0]})))return null;
   return points.map(p=>[p[1],p[0]]);
@@ -1333,7 +1335,7 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
     return !validMapPoint(stop)&&validMapPoint(cached)?{...stop,latitude:cached.latitude,longitude:cached.longitude,name:stop.name||cached.name}:stop;
   });
   const filtered=filterDay?all.filter(s=>s.date===filterDay):all;
-  const unresolved=filtered.filter(s=>!validMapPoint(s)&&s.placeId);
+  const unresolved=filtered.filter(s=>openMapPlace(s)&&!validMapPoint(s)&&s.placeId);
   if(unresolved.length){
     void (async()=>{
       let recovered=false;
@@ -1352,8 +1354,9 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
       if(recovered&&revision===mapRevision&&!controller.signal.aborted)updateItineraryLeafletMap(container,stops,location,filterDay);
     })();
   }
-  const withCoords=filtered.filter(validMapPoint);
+  const withCoords=filtered.filter(s=>openMapPlace(s)&&validMapPoint(s));
   if(!withCoords.length){
+    if(filtered.some(s=>!openMapPlace(s))){mapStatus(container,lang==='ko'?'Google 장소는 Google 지도 길찾기에서 확인하세요.':'View Google places using Google Maps directions.');if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);refreshLeafletSize();return;}
     if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);
     mapStatus(container,lang==='ko'?'방문 장소 좌표가 확인되면 경로가 표시됩니다.':'Routes appear when stop coordinates are available.');
     refreshLeafletSize();return;
@@ -1366,7 +1369,7 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
   for(const [idx,stop] of filtered.entries()){
     const number=(dayCounts.get(stop.date)||0)+1;
     dayCounts.set(stop.date,number);
-    if(!validMapPoint(stop))continue;
+    if(!openMapPlace(stop)||!validMapPoint(stop))continue;
     const color=dateColor.get(stop.date)??'#555';
     const icon=L.divIcon({
       html:'<div style="background:'+color+';color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700;font-size:13px;border:2px solid #fff">'+number+'</div>',
@@ -1377,17 +1380,17 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
     marker.bindPopup(popup).addTo(leafletMap);
     leafletLayers.push(marker);bounds.push([stop.latitude,stop.longitude]);
     const prev=filtered[idx-1];
-    if(validMapPoint(prev)&&prev.date===stop.date)segments.push({prev,stop,color});
+    if(openMapPlace(prev)&&validMapPoint(prev)&&prev.date===stop.date)segments.push({prev,stop,color});
   }
   leafletMap.fitBounds(bounds,{padding:[24,24],maxZoom:15});
   refreshLeafletSize();
   mapStatus(container,segments.length?(lang==='ko'?'실제 이동 경로 확인 중…':'Checking actual routes…'):'');
   void (async()=>{
-    let unavailable=0;
+    let unavailable=filtered.filter(s=>!openMapPlace(s)||!validMapPoint(s)).length;
     for(const {prev,stop,color} of segments){
       if(controller.signal.aborted||revision!==mapRevision)return;
       let route=null;
-      const mode=stop.mode;
+      const mode=stop.mode||current?.data.dayProfiles?.find(day=>day.date===stop.date)?.mode;
       if(prev.placeId&&stop.placeId&&mode&&stop.transfer){
         const previewIndex=mapPreviewStops.indexOf(stop);
         const previewPrev=mapPreviewStops[previewIndex-1];
