@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>트래블플랜 — 관리자</title>
+<link rel="icon" href="/logo.png" type="image/png">
+<link rel="stylesheet" href="/brand.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f6;color:#20342e;font:16px/1.5 'Malgun Gothic',Arial,sans-serif}
+button{cursor:pointer;font:inherit;border:1px solid #dce5df;background:white;color:inherit;border-radius:10px;padding:9px 18px;min-height:40px}
+button:hover{border-color:#16765d;background:#e8f4ed;color:#12634e}
+
+header{background:white;border-bottom:1px solid #e1e8e3;position:sticky;top:0;z-index:5}
+.hbar{max-width:1100px;margin:auto;display:flex;align-items:center;justify-content:space-between;padding:12px 24px;gap:12px}
+.brand{font-size:22px;font-weight:900;letter-spacing:-1px;color:#12634e}
+#logout-btn{background:#16765d;color:white;border-color:#16765d;font-size:14px;padding:7px 18px;min-height:36px;border-radius:10px}
+#logout-btn:hover{background:#0f4f3a;border-color:#0f4f3a}
+
+main{max-width:1100px;margin:auto;padding:28px 24px 60px}
+h1{font-size:26px;font-weight:900;letter-spacing:-0.5px;margin:0 0 20px}
+
+.panel{background:white;border:1px solid #e0e7e2;border-radius:18px;padding:24px}
+
+#status-msg{font-size:14px;font-weight:700;color:#c0392b;margin:0 0 12px;min-height:1em}
+
+#storage-bar{margin-bottom:20px}
+.sbar-top{display:flex;justify-content:space-between;font-size:13px;color:#67766e;margin-bottom:6px}
+.sbar-track{background:#e0e8e3;border-radius:6px;height:10px;overflow:hidden}
+#storage-fill{height:100%;background:#16765d;transition:width .3s;width:0%}
+
+.atabs{display:flex;gap:8px;border-bottom:2px solid #e1e8e3;padding-bottom:12px;margin-bottom:20px}
+.atabs button{background:transparent;border:none;padding:8px 20px;border-radius:8px;font-weight:700;color:#67766e;min-height:36px;font-size:15px}
+.atabs button:hover{background:#e8f4ed;color:#12634e}
+.atabs button.active{background:#16765d;color:white}
+.atabs button.active:hover{background:#16765d;color:white;color:white}
+
+.sec-count{font-size:13px;color:#67766e;margin:0 0 10px}
+.item-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px solid #e0e7e2;border-radius:12px;margin:6px 0;flex-wrap:wrap}
+.item-row .info{flex:1;min-width:0;overflow-wrap:anywhere}
+.item-row .label{font-weight:700;font-size:15px;margin-bottom:2px}
+.item-row .meta{font-size:13px;color:#67766e}
+.del-btn{background:#c0392b;color:white;border:1px solid #c0392b;border-radius:8px;padding:7px 16px;min-height:34px;font-size:13px;cursor:pointer;white-space:nowrap;flex-shrink:0;font-family:inherit}
+.del-btn:hover{background:#a93226;border-color:#a93226}
+.empty-msg{color:#9aada3;padding:12px 0;font-size:14px}
+.bulk-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.select-all-label{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;padding:6px 4px}
+.select-all-label input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#16765d}
+.item-cb-wrap{display:flex;align-items:center;padding:0 4px}
+.item-cb-wrap input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:#16765d}
+.del-sel-btn{background:#e67e22;color:white;border:1px solid #e67e22;border-radius:8px;padding:7px 16px;min-height:34px;font-size:13px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.del-sel-btn:hover{background:#ca6f1e;border-color:#ca6f1e}
+.del-all-btn{background:#922b21;color:white;border:1px solid #922b21;border-radius:8px;padding:7px 16px;min-height:34px;font-size:13px;cursor:pointer;white-space:nowrap;font-family:inherit}
+.del-all-btn:hover{background:#7b241c;border-color:#7b241c}
+</style>
+<script type="module" src="/admin.js"></script>
+</head>
+<body>
+<header>
+  <div class="hbar">
+    <a href="/" class="brand app-brand"><img src="/logo.png" width="48" height="48" alt=""><span>DH TRAVEL</span></a>
+    <div class="admin-actions"><a href="/?view=home">여행 화면</a> <button id="logout-btn">로그아웃</button></div>
+  </div>
+</header>
+<main>
+  <h1>관리자 대시보드</h1>
+  <div class="panel">
+    <p id="status-msg" role="status"></p>
+    <div id="storage-bar" style="display:none">
+      <div class="sbar-top"><span>저장소 사용량</span><span id="storage-label"></span></div>
+      <div class="sbar-track"><div id="storage-fill"></div></div>
+    </div>
+    <div class="atabs">
+      <button id="tab-users" class="active">회원 관리</button>
+      <button id="tab-trips">여행 관리</button>
+    </div>
+    <div id="section-users">
+      <div class="bulk-bar">
+        <label class="select-all-label"><input type="checkbox" id="users-select-all"> 전체 선택</label>
+        <button id="users-del-selected" class="del-sel-btn" style="display:none">선택 삭제</button>
+        <button id="users-del-all" class="del-all-btn" style="display:none">전체 삭제</button>
+      </div>
+      <p id="users-count" class="sec-count"></p>
+      <div id="users-list"></div>
+    </div>
+    <div id="section-trips" style="display:none">
+      <div class="bulk-bar">
+        <label class="select-all-label"><input type="checkbox" id="trips-select-all"> 전체 선택</label>
+        <button id="trips-del-selected" class="del-sel-btn" style="display:none">선택 삭제</button>
+        <button id="trips-del-all" class="del-all-btn" style="display:none">전체 삭제</button>
+      </div>
+      <p id="trips-count" class="sec-count"></p>
+      <div id="trips-list"></div>
+    </div>
+  </div>
+</main>
+</body>
+</html>
