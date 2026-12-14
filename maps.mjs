@@ -3,7 +3,7 @@ import { fault } from './faults.mjs';
 export const placeId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value);
 export const travelModes = ['DRIVE','WALK','BICYCLE','TRANSIT'];
 const text = value => typeof value === 'string' ? value.slice(0,500) : '';
-const fields = ['id','displayName','formattedAddress','businessStatus','attributions','location'];
+const fields = ['id','displayName','formattedAddress','businessStatus','attributions'];
 const detailFields = [...fields,'nationalPhoneNumber','websiteUri','googleMapsUri','regularOpeningHours.weekdayDescriptions',
  'currentOpeningHours.weekdayDescriptions','priceLevel','reservable','parkingOptions'];
 function httpsUrl(input,allowed=()=>true) {
@@ -19,7 +19,6 @@ function place(row) {
   return {
     id:row.id, name:text(row.displayName.text), address:text(row.formattedAddress),
     businessStatus:text(row.businessStatus),
-    ...(Number.isFinite(row.location?.latitude)&&Math.abs(row.location.latitude)<=90&&Number.isFinite(row.location?.longitude)&&Math.abs(row.location.longitude)<=180 ? {latitude:row.location.latitude,longitude:row.location.longitude}:{}),
     attributions:(Array.isArray(row.attributions) ? row.attributions : [])
       .map(item=>({provider:text(item?.provider),uri:text(item?.providerUri)})).filter(item=>item.provider),
   };
@@ -127,17 +126,15 @@ export function makeMapsProvider(env = process.env, fetcher = fetch) {
     },
     async route(origin, destination, travelMode, languageCode) {
       const result = await request('https://routes.googleapis.com/directions/v2:computeRoutes',
-        'routes.duration,routes.distanceMeters,routes.warnings,routes.polyline.geoJsonLinestring',{
-          origin:{placeId:origin},destination:{placeId:destination},travelMode,languageCode,units:'METRIC',polylineEncoding:'GEO_JSON_LINESTRING',
+        'routes.duration,routes.distanceMeters,routes.warnings',{
+          origin:{placeId:origin},destination:{placeId:destination},travelMode,languageCode,units:'METRIC',
         });
       if (result?.routes !== undefined && !Array.isArray(result.routes)) throw fault(502,'mapsError');
       const route = result?.routes?.[0];
       if (!route) return null;
       if (!Number.isSafeInteger(route.distanceMeters) || route.distanceMeters < 0 ||
           typeof route.duration !== 'string' || !/^\d+(?:\.\d{1,9})?s$/.test(route.duration)) throw fault(502,'mapsError');
-      const geometry=route.polyline?.geoJsonLinestring;
       return {distanceMeters:route.distanceMeters,seconds:Number(route.duration.slice(0,-1)),travelMode,
-        ...(geometry?.type==='LineString' && Array.isArray(geometry.coordinates) && geometry.coordinates.length>=2 && geometry.coordinates.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Math.abs(p[0])<=180&&Number.isFinite(p[1])&&Math.abs(p[1])<=90) ? {geometry}:{}),
         warnings:(Array.isArray(route.warnings) ? route.warnings : []).map(text).filter(Boolean)};
     },
   };
