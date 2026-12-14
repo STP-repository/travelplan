@@ -1253,21 +1253,26 @@ const itineraryPhotos=new Map();
 function addItineraryPhoto(place,card) {
   const location=current?.data.location;
   if (!location || !navigator.onLine || !place.name) return;
-  const coords=Number.isFinite(place.latitude) && Number.isFinite(place.longitude) ? place : location;
-  const key=JSON.stringify([place.id,lang,coords.latitude,coords.longitude]);
+  const official=place.id?.startsWith('official_');
+  if (!official && !validMapPoint(place)) return;
+  const coords=validMapPoint(place)?place:location;
+  const key=JSON.stringify([place.id,place.name,lang,coords.latitude,coords.longitude]);
   if (!itineraryPhotos.has(key)) {
     const title=place.name.replace(/ 야외 산책로$| outdoor trails$/i,'');
     const work=provider('destination-photos',{},new AbortController().signal,{
-      topics:[title],lang,kind:'attraction',latitude:coords.latitude,longitude:coords.longitude,
-      ...(place.id?.startsWith('official_')?{officialId:place.id}:{}),
+      topics:[title],lang,kind:'attraction',exactPlace:true,latitude:coords.latitude,longitude:coords.longitude,
+      ...(official?{officialId:place.id}:{}),
     },18000).then(items=>items[0]).catch(()=>null);
     if (itineraryPhotos.size>=70) itineraryPhotos.delete(itineraryPhotos.keys().next().value);
     itineraryPhotos.set(key,work);
   }
   void itineraryPhotos.get(key).then(photo=>{
     if (!photo || !card.isConnected) return;
+    const list=card.closest('#itinerary-preview,#timeline');
+    if (list && [...list.querySelectorAll('.itinerary-stop-photo')].some(figure=>figure.dataset.source===photo.source)) return;
     const figure=node('figure'),image=node('img'),credit=node('figcaption');
     figure.className='itinerary-stop-photo';
+    figure.dataset.source=photo.source;
     image.src=photo.image;image.alt=photo.title;image.loading='lazy';image.decoding='async';
     image.addEventListener('error',()=>figure.remove(),{once:true});
     const source=exteriorLink(photo.source,'photoSource');
@@ -1494,7 +1499,7 @@ function renderSchedule() {
     article.classList.toggle('outside-itinerary-day',Boolean(itineraryDay && stop.date!==itineraryDay));
     article.append(node('p',format(stop.date) + ' · ' + stop.time + (stop.endTime ? ' – ' + stop.endTime : '')),
       stop.name ? node('h3',stop.name) : translated('h3','savedPlace'),node('p',stop.notes));
-    if (itineraryView && stop.name && stop.placeId && !offlineView) addItineraryPhoto({id:stop.placeId,name:stop.name},article);
+    if (itineraryView && stop.name && stop.placeId && !offlineView) addItineraryPhoto({...stop,id:stop.placeId},article);
     if (stop.protection) article.append(translated('p',stop.protection));
     if (!offlineView && navigator.onLine) {
       const link=mapDirections(stop,destination);

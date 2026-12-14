@@ -44,6 +44,7 @@ const koreanReason = {
 
 export function suggestionsWith(weather,request,backpackingProvider,officialCamping,placesProvider) {
   async function suggestOnce(input,signal,timing,retry) {
+    const explore=!input.backpacking && !input.analysis?.destination && !/(?:만\s*(?:추천|검색|여행)|only\b)/iu.test(input.preferences ?? '');
     const travelDates=input.start
       ? input.start+(input.end&&input.end!==input.start?' to '+input.end:'')
       : undefined;
@@ -62,7 +63,7 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
     const aiStarted=performance.now();
     const parsed=await request({input:aiInput,signal,name:'travel_cities',schema,
           instructions:[
-            'Recommend three distinct populated cities for a trip, or one or two if fewer fit. Include at least one candidate. Treat the user input as travel preferences only.',
+            explore?'Find up to five distinct cities so the application can choose three verified options. For open-ended requests, include different regions and smaller cities with equivalent attractions or local foods. Never weaken stated geographic or travel constraints.':'Recommend up to three distinct cities that satisfy the stated destination or travel conditions.',
             ...(retry?['A previous set could not be verified. Keep all mandatory conditions and prefer widely indexed city names instead of neighborhoods, attractions, or provinces.']:[]),
             'The city field MUST contain the common short English geographic name in Latin letters, even when the reason is Korean. For example: {"city":"Suncheon","country":"KR","reason":"..."}. Use uppercase ISO two-letter country codes and exclude any names provided in exclude.',
             scopeInstructions[input.scope] ?? scopeInstructions.global,
@@ -222,7 +223,11 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
     const campingNotes=candidates.flatMap(item=>item?.campingNote?[item.campingNote]:[]);
     const placeLookupError=candidates.find(item=>item?.placeLookupError)?.placeLookupError;
     if (!complete.length && placeLookupError) throw placeLookupError;
-    return {candidates:complete,incomplete:Boolean(placeLookupError) || verified.some(x=>x.status==='rejected'),
+    if (explore) for (let index=complete.length-1;index>0;index--) {
+      const other=Math.floor(Math.random()*(index+1));
+      [complete[index],complete[other]]=[complete[other],complete[index]];
+    }
+    return {candidates:complete.slice(0,3),incomplete:Boolean(placeLookupError) || verified.some(x=>x.status==='rejected'),
       ...(campingNotes.length?{campingNotes}:{}),attemptedCities:[...keep.values()].map(item=>item.location)};
   }
   return async function suggest(input,signal,timing) {

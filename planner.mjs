@@ -220,13 +220,9 @@ export function makePlanner(maps,request) {
         const types=place.types ?? [];
         if (meals.includes(slot.slot) && slot.type==='restaurant' && !snackFood.test(preferences) &&
             (snackFood.test(place.name) || (!types.includes('restaurant') && types.some(type=>['fast_food_restaurant','cafe','meal_takeaway'].includes(type))))) return false;
-        // For specific food subtypes (e.g. sashimi_restaurant, bbq), also accept
-        // general food venues when no exact-type match exists in this area.
-        const isFoodSubslot=slot.type && slot.type!=='restaurant' && foodTypes.has(slot.type);
         // market/night_market slots accept either tag since OSM often returns 'market' for both.
         const isMarketSlot=slot.type==='market'||slot.type==='night_market';
         const expected=slot.type==='restaurant'?types.some(type=>foodTypes.has(type)):
-          isFoodSubslot?(types.includes(slot.type)||types.some(type=>foodTypes.has(type))):
           isMarketSlot?(types.includes('market')||types.includes('night_market')||types.includes(slot.type)):
           slot.type?types.includes(slot.type):!slot.slot || types.some(type=>activityTypes.has(type));
         return !used.has(place.id) && expected && (place.nearby || place.localities?.some(name=>normalize(name)===town));

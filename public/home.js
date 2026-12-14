@@ -748,12 +748,14 @@ async function fetchSuggestions(start, end,more=false) {
   const analysis=confirmedAnalysis();
   const historyKey='dh-rec-history:'+JSON.stringify([mode,getScope(),autoTravelType,autoCampType,origin,prefs,styles,foodTypes,backpacking]);
   const fixedDestination=Boolean(analysis?.destination || /(?:만\s*(?:추천|검색|여행)|only\b)/iu.test(prefs));
-  const foodHistoryKey=!fixedDestination && !backpacking && (styles[0]==='food' || foodTypes.length)
-    ? `dh-food-rec-history:${getScope()}` : '';
+  const historyScope=getScope();
+  const recentHistoryKey=!fixedDestination && !backpacking ? `dh-city-rec-history:${historyScope}` : '';
   if (!more && !fixedDestination) {
     try {
-      const recent=foodHistoryKey ? JSON.parse(localStorage.getItem(foodHistoryKey) ?? '[]') : [];
-      for(const [id,name] of [...recent,...JSON.parse(sessionStorage.getItem(historyKey) ?? '[]')]) suggestedLocations.set(id,name);
+      const legacy=recentHistoryKey ? JSON.parse(localStorage.getItem(`dh-food-rec-history:${historyScope}`) ?? '[]') : [];
+      const recent=recentHistoryKey ? JSON.parse(localStorage.getItem(recentHistoryKey) ?? '[]') : [];
+      const merged=new Map([...legacy,...JSON.parse(sessionStorage.getItem(historyKey) ?? '[]'),...recent]);
+      for(const [id,name] of [...merged].slice(-12)) suggestedLocations.set(id,name);
     } catch {}
   }
 
@@ -801,7 +803,7 @@ async function fetchSuggestions(start, end,more=false) {
       try {
         const recent=JSON.stringify([...suggestedLocations].slice(-25));
         sessionStorage.setItem(historyKey,recent);
-        if (foodHistoryKey) localStorage.setItem(foodHistoryKey,recent);
+        if (recentHistoryKey) localStorage.setItem(recentHistoryKey,recent);
       }
       catch {}
     }

@@ -28,9 +28,9 @@ export function makeCandidatePhotos(fetcher=fetch) {
   }
   const details={prop:'imageinfo|categories',cllimit:'max',iiprop:'url|mime|extmetadata',iiurlwidth:'640',
     iiextmetadatafilter:'LicenseShortName|LicenseUrl|Artist|Restrictions'};
-  async function load({topics,lang,latitude,longitude,kind,official}) {
+  async function load({topics,lang,latitude,longitude,kind,official,exactPlace}) {
     if (official) topics=[official.name];
-    const selection=!official && regionalGallery(kind,latitude,longitude);
+    const selection=!official && !exactPlace && regionalGallery(kind,latitude,longitude);
     if (selection) return selection.files.map(({name,ko,en,author,license,licenseUrl,source})=>({
       title:lang==='ko'?ko:en,author,license,licenseUrl,source,image:'/'+assetPath(kind,name),
     }));
@@ -54,7 +54,7 @@ export function makeCandidatePhotos(fetcher=fetch) {
     }));
     const nearby=page=>page.coordinates?.some(({lat,lon})=>{
       const longDifference=Math.min(Math.abs(lon-longitude),360-Math.abs(lon-longitude));
-      return Math.hypot((lat-latitude)*111,longDifference*111*Math.cos(latitude*Math.PI/180))<=45;
+      return Math.hypot((lat-latitude)*111,longDifference*111*Math.cos(latitude*Math.PI/180))<=(exactPlace?3:45);
     });
     const byFile=new Map();
     const exactPages=[];
@@ -81,7 +81,7 @@ export function makeCandidatePhotos(fetcher=fetch) {
         ...(supportsUrl(licenseUrl,'creativecommons.org')?{licenseUrl}:{})}];
     }
     const lead=(media.pages ?? []).flatMap(file=>convert(file,byFile.get(normalize(file.title))?.title));
-    if (official || lead.length>=4) return lead;
+    if (official || exactPlace || lead.length>=4) return lead;
     const indexed=exactPages.filter(page=>/^Q\d+$/.test(page.pageprops?.wikibase_item ?? '')).slice(0,4);
     async function categoryPhotos(category,title) {
       if (!/^Category:[^|]{1,200}$/.test(category)) return [];

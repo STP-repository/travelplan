@@ -353,13 +353,13 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         return;
       }
       if (req.method === 'POST' && pathname === '/api/destination-photos') {
-        const {topics,lang,latitude,longitude,kind,officialId}=await readBody(req);
+        const {topics,lang,latitude,longitude,kind,officialId,exactPlace}=await readBody(req);
         const official=['ko','en'].includes(lang) && officialId ? officialPlace(officialId,lang) : null;
         if (official?.photoFile) return send(200,await candidatePhotos({official:{name:official.name,photoFile:official.photoFile}}));
         if (!Array.isArray(topics)||topics.length>6||
             topics.some(topic=>!string(topic,120)||topic.includes('|'))||!['ko','en'].includes(lang)||
             !['food','attraction'].includes(kind)||!coordinate(latitude,90)||!coordinate(longitude,180)) throw fault(400,'invalid');
-        return send(200,await candidatePhotos({topics,lang,latitude,longitude,kind}));
+        return send(200,await candidatePhotos({topics,lang,latitude,longitude,kind,exactPlace:exactPlace===true}));
       }
       if (req.method === 'POST' && pathname === '/api/travel-request') {
         const {text,lang}=await readBody(req);

@@ -40,9 +40,12 @@ test('narrative conditions reach both dates and the result can be saved from the
   await page.setViewportSize({width:1366,height:768});
   await page.addInitScript(()=>localStorage.setItem('trip-language','en'));
   await page.route('https://www.openstreetmap.org/export/embed.html?*',route=>route.fulfill({body:'Map fixture',contentType:'text/html'}));
-  await page.route('**/api/destination-photos?*',route=>route.fulfill({json:[
-    {title:'Busan photo fixture',image:'/logo.png',source:'https://commons.wikimedia.org/wiki/File:Fixture.jpg',author:'Fixture',license:'CC BY 4.0'},
-  ]}));
+  await page.route('**/api/destination-photos?*',route=>{
+    const request=route.request().postDataJSON();
+    expect(request.exactPlace).toBe(true);
+    const title=request.topics[0];
+    return route.fulfill({json:[{title,image:'/logo.png',source:'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(title)+'.jpg',author:'Fixture',license:'CC BY 4.0'}]});
+  });
   await page.route('**/api/travel-request',route=>route.fulfill({json:{
     departure:'Seoul',destination:'Busan',scope:'korea',start:'',end:'',nights:1,people:0,budget:0,currency:'',
     journey:'Train',localTransport:'TRANSIT',food:'',required:'No car',preferred:'Quiet areas',excluded:'Seafood',
