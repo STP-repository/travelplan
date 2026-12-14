@@ -1,6 +1,7 @@
 import { makeTripAI } from './trip-ai.mjs';
 import { fault } from './faults.mjs';
 import { checkBackpacking } from './backpacking.mjs';
+import { officialCampingAreas } from './camping-official.mjs';
 import { regionalGallery } from './candidate-photos.mjs';
 import { verifyPurposePlaces } from './recommendation-purpose.mjs';
 
@@ -225,7 +226,28 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       ...(campingNotes.length?{campingNotes}:{}),attemptedCities:[...keep.values()].map(item=>item.location)};
   }
   return async function suggest(input,signal,timing) {
-    const {attemptedCities,...result}=await suggestOnce(input,signal,timing,false);
+    let initial;
+    try {initial=await suggestOnce(input,signal,timing,false);}
+    catch(error) {
+      if (!input.backpacking || !officialCamping || input.scope==='overseas' ||
+          !['aiTimeout','aiBusy','aiQuota','aiError','aiGeoError'].includes(error.code)) throw error;
+      signal?.throwIfAborted();
+      const excluded=new Set(input.excludeLocationIds ?? []);
+      const campingNotes=(await Promise.allSettled(officialCampingAreas.map(async area=>{
+        const choices=await weather.search(area,'ko','KR');
+        signal?.throwIfAborted();
+        const location=choices.find(city=>(city.name===area || city.name===area+'군') && city.timezone==='Asia/Seoul');
+        if (!location || excluded.has(location.id) || input.exclude.includes(location.name)) return null;
+        const result=await checkBackpacking(null,location,input.lang,input.backpacking,officialCamping);
+        const sites=[...result.sites,...(result.unverifiedSites ?? [])];
+        if (!sites.length) return null;
+        return {location,backpacking:{status:'unconfirmed',sites:[],unverifiedSites:sites}};
+      }))).flatMap(settled=>settled.status==='fulfilled' && settled.value?[settled.value]:[]);
+      signal?.throwIfAborted();
+      if (!campingNotes.length) throw error;
+      return {candidates:[],incomplete:true,campingNotes,aiUnavailable:true};
+    }
+    const {attemptedCities,...result}=initial;
     if (result.candidates.length || result.incomplete) return result;
     signal?.throwIfAborted();
     const {attemptedCities:_,...retried}=await suggestOnce({...input,

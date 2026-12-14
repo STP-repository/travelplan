@@ -810,7 +810,10 @@ async function fetchSuggestions(start, end,more=false) {
     if (backpacking?.transport==='driving') byId('rec-plan-mode').value='DRIVE';
     if (backpacking?.transport==='transit') byId('rec-plan-mode').value='TRANSIT';
     if (analysis?.localTransport && backpacking?.kind!=='autocamp') byId('rec-plan-mode').value=analysis.localTransport;
-    if (data.incomplete) byId('rec-status').textContent = t('recPartial');
+    if (data.aiUnavailable) {
+      byId('rec-status').textContent=lang==='ko'?'AI 추천을 가져오지 못했습니다. 아래 공식 야영장 정보에서 직접 확인할 수 있습니다.':'AI recommendations are unavailable. Check the official campsite listings below.';
+      retry.hidden=false;
+    } else if (data.incomplete) byId('rec-status').textContent = t('recPartial');
     else byId('rec-status').textContent = '';
     renderCandidates(start, end);
     byId('rec-camping-notes').innerHTML=(data.campingNotes ?? []).map(({location,backpacking:data})=>

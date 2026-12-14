@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { makeSuggestions } from '../suggestions.mjs';
+import { makeSuggestions, suggestionsWith } from '../suggestions.mjs';
 
 const input={start:'2027-05-01',end:'2027-05-04',mode:'custom',scope:'korea',origin:'Busan',lang:'ko',preferences:'도보 여행',exclude:['Seoul']};
+test('AI timeout returns independently checked operator links without calling them matches',async()=>{
+  const weather={search:async area=>area==='무주'?[{id:1,name:'무주군',timezone:'Asia/Seoul'}]:[]};
+  const suggestions=suggestionsWith(weather,async()=>{throw Object.assign(new Error('timeout'),{code:'aiTimeout'});},null,
+    async()=>[{name:'official site',source:'https://reservation.knps.or.kr/'}]);
+  const result=await suggestions({...input,backpacking:{focus:'island',transport:'transit',toilet:true}});
+  assert.deepEqual(result.candidates,[]);
+  assert.equal(result.aiUnavailable,true);
+  assert.equal(result.campingNotes[0].backpacking.unverifiedSites[0].name,'official site');
+});
 test('the model output stays provisional until city and country are verified',async()=>{
  const checked=[];
  const weather={search:async(query)=>{

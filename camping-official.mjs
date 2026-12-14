@@ -1,5 +1,6 @@
 const base='https://reservation.knps.or.kr';
 const remain=base+'/reservation/searchCampRemainSite.do';
+export const officialCampingAreas=['무주','부안'];
 const entries=[
   {area:/^(무주(?:군|읍)?|muju(?:-gun)?)$/i,name:'덕유대1 야영장',nameEn:'Deogyudae 1 Campground',park:'B05',
     address:'전북 무주군 설천면 삼공리 산 60-5',phone:'063-322-3173',facility:/화장실\s*\d+\s*동/},
