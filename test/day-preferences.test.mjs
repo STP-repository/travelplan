@@ -42,3 +42,8 @@ test('saved meal and activity choices constrain provider types and preserve free
  assert.deepEqual(calls,[['Korean restaurant','korean_restaurant'],['Museum','museum']]);
  assert.deepEqual(result.warnings.map(w=>w.key),['daySlotMismatch','daySlotMismatch']);
 });
+
+test('daily stop limits match the recommendation UI',()=>{
+ for(const limit of [1,5,6,7,8]) assert.equal(parseDayProfile({...day,limit},{complete:true})?.limit,limit);
+ for(const limit of [0,9]) assert.equal(parseDayProfile({...day,limit},{complete:true}),null);
+});
