@@ -209,7 +209,7 @@ export function initMultiDay(ui) {
     labelInput(settings,'multiStyle','select',day.style,value=>{day.style=value;saveDate();},
       [['',t('multiRule_auto')],...Object.entries(dayStyles).map(([id,labels])=>[id,labelled(labels)])]);
     const count=labelInput(settings,'draftMaximum','number',day.limit||'',value=>{day.limit=Number(value);saveDate();});
-    count.min='1';count.max='5';
+    count.min='1';count.max='8';
     const notes=labelInput(settings,'draftPreferences','textarea',day.preferences,value=>{day.preferences=value;saveDate();});
     notes.maxLength=1200;
     const controls=node('div');
@@ -348,11 +348,14 @@ export function initMultiDay(ui) {
       panel.className='multi-card';
       panel.dataset.previewDate=date;
       panel.append(node('h3',printable(date)));
+      if (entry.replacement!==undefined) panel.append(translated('p','multiReplaceReview'));
+      else if (entry.occupiedSignature!==undefined) panel.append(translated('p','multiFillReview'));
       if(entry.error) panel.append(translated('p',entry.error));
       else {
         if (!entry.result.visits.length) panel.append(translated('p','draftEmpty'));
         for(const visit of entry.result.visits){
           const card=placeCard(visit.place);
+          ui.previewPhoto?.(visit.place,card);
           card.prepend(node('p',(visit.slot ? labelled(slotLabels[visit.slot])+' · ' : '')+visit.time+' – '+visit.endTime),
             translated('p',visit.hours));
           if (visit.protection) card.append(translated('p',visit.protection));
@@ -371,10 +374,41 @@ export function initMultiDay(ui) {
           line.append(translated('span',issue.key));
           panel.append(line);
         }
+        for (const pending of entry.result.unverified ?? []) {
+          const item=node('div');
+          item.className='provider-result';
+          const flag=pending.check ?? 'draftUnverifiedHours';
+          item.append(node('strong',pending.place.name),node('p',pending.time+' – '+pending.endTime),translated('p',flag));
+          const url=pending.place.website || pending.place.source;
+          if (url && /^https:\/\//i.test(url)) {
+            const link=translated('a','draftCheckPlace');
+            link.href=url;
+            link.target='_blank';
+            link.rel='noopener';
+            item.append(link);
+          }
+          if (!entry.result.visits.length) item.append(button('draftUseUnverified',()=>{
+            const valid=range();
+            if(!valid || date<valid.a || date>valid.b || entry.signature!==locationKey() ||
+              JSON.stringify(parseDayProfile(profile(date),{complete:true}))!==entry.day ||
+              existingIds().includes(pending.place.id) || ui.overlapsVisit(pending) ||
+              entry.result.visits.some(visit=>visit.time<pending.endTime && pending.time<visit.endTime)) {
+              message('draftChanged');
+              return;
+            }
+            accept(pending,t(flag));
+            entry.result.unverified=entry.result.unverified.filter(candidate=>candidate!==pending);
+            onDirty();
+            renderPreviews();
+            message('draftAdded');
+          }));
+          panel.append(item);
+        }
       }
       results.append(panel);
     }
     applyButton.hidden=![...previews.values()].some(entry=>entry.result?.visits.length);
+    ui.onPreview?.();
   }
   byId('multi-select-all').addEventListener('click',()=>selectAllDates(true));
   byId('multi-deselect-all').addEventListener('click',()=>selectAllDates(false));
@@ -400,13 +434,26 @@ export function initMultiDay(ui) {
     const days=[...selected].filter(date=>valid && valid.a<=date && date<=valid.b).sort();
     if (!location || !days.length) return message('multiNeedDays');
     const filter=[...existingIds()];
+    const replaceExisting=byId('multi-replace-existing').checked;
     const signature=locationKey();
     const signalController=running=new AbortController();
+    const requestStarted=performance.now();
+    let firstResult=false;
     generate.disabled=true;cancel.hidden=false;
     try {
       for (const date of days) {
         if (signalController.signal.aborted) break;
-        if (existingDate(date)) {previews.set(date,{error:'draftExisting'});renderPreviews();continue;}
+        let replacement;
+        let occupied;
+        if (existingDate(date)) {
+          if (replaceExisting) {
+            replacement=ui.replacementSignature?.(date);
+            if (replacement===undefined) {previews.set(date,{error:'multiReplaceProtected'});renderPreviews();continue;}
+          } else {
+            occupied=ui.occupiedForDate(date);
+            if (!occupied || occupied.length>200) {previews.set(date,{error:'multiFillNeedTime'});renderPreviews();continue;}
+          }
+        }
         const day=parseDayProfile(profile(date),{complete:true});
         if (!day) {previews.set(date,{error:'dayInvalid'});renderPreviews();continue;}
         message('searching');
@@ -414,15 +461,27 @@ export function initMultiDay(ui) {
           .flatMap(([,entry])=>entry.result?.visits.map(visit=>visit.place.id) ?? [])])];
         try {
           const {first,last,preferences,mode,limit}=day;
-          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences,mode,limit,
-            profile:day,lang:getLang(),exclude:used},60000);
-          if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day)});
+          const globalPrefs=ui.getGlobalPreferences ? ui.getGlobalPreferences() : '';
+          const effectivePrefs=preferences.trim() || globalPrefs;
+          const foodTypes=ui.getFoodTypes?.() ?? [];
+          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences:effectivePrefs,mode,limit,
+            profile:day,lang:getLang(),exclude:used,...(foodTypes.length?{foodTypes}:{}),...(occupied?{occupied}:{})},60000);
+          if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,
+            occupiedSignature:occupied?JSON.stringify(occupied):undefined});
         } catch(error) {
           if (!signalController.signal.aborted) previews.set(date,{error:error.message});
           if (['aiBusy','mapsBusy','aiSetup','mapsSetup','freeAiSetup'].includes(error.message)) break;
-        } finally {renderPreviews();}
+        } finally {
+          renderPreviews();
+          if (!firstResult && previews.get(date)?.result?.visits.length) {
+            firstResult=true;
+            performance.measure('travel-itinerary-first-result',{start:requestStarted,end:performance.now()});
+          }
+        }
       }
-      message(signalController.signal.aborted?'multiCancelled':'multiReview');
+      const confirmed=[...previews.values()].some(entry=>entry.result?.visits.length);
+      message(signalController.signal.aborted?'multiCancelled':confirmed?'multiReview':'multiNoVerified');
+      if(!signalController.signal.aborted) performance.measure('travel-itinerary-finished',{start:requestStarted,end:performance.now()});
     } finally {
       running=null;
       generate.disabled=false;cancel.hidden=true;
@@ -435,9 +494,17 @@ export function initMultiDay(ui) {
     let added=false,skipped=false;
     for(const [date,entry] of previews){
       if(!entry.result?.visits.length) continue;
+      const replacing=entry.replacement!==undefined;
+      const filling=entry.occupiedSignature!==undefined;
       if(!valid || date<valid.a || date>valid.b || entry.signature!==locationKey() ||
           JSON.stringify(parseDayProfile(profile(date),{complete:true}))!==entry.day ||
-          existingDate(date) || entry.result.visits.some(visit=>used.has(visit.place.id))) {skipped=true;continue;}
+          (replacing ? !selected.has(date) || !byId('multi-replace-existing').checked ||
+            ui.replacementSignature?.(date)!==entry.replacement : filling ?
+            !selected.has(date) || byId('multi-replace-existing').checked ||
+              JSON.stringify(ui.occupiedForDate(date))!==entry.occupiedSignature ||
+              entry.result.visits.some(ui.overlapsVisit) : existingDate(date)) ||
+          entry.result.visits.some(visit=>used.has(visit.place.id))) {skipped=true;continue;}
+      if (replacing) ui.removeDateStops(date);
       for(const visit of entry.result.visits){accept(visit);used.add(visit.place.id);}
       previews.delete(date);added=true;
     }
@@ -447,6 +514,20 @@ export function initMultiDay(ui) {
   });
   return {
     render(){renderDates();renderPreviews();},
+    startRecommendation(settings,preferences) {
+      const valid=range();
+      if (!valid || running) return 0;
+      selected.clear();
+      const count=Math.min(valid.count,pageSize);
+      for (let index=0;index<count;index++) {
+        const date=dateAt(valid.a,index);
+        profileMap.set(date,{...defaultDay(date),...settings,preferences});
+        selected.add(date);
+      }
+      renderDates();
+      generate.click();
+      return valid.count-count;
+    },
     restore(profiles,{keepOutside=false}={}){
       if(!keepOutside)profileMap.clear();
       for(const item of profiles ?? [])profileMap.set(item.date,structuredClone(item));

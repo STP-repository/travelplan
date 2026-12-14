@@ -219,8 +219,8 @@ Object.assign(messages.ko,{
 Object.assign(messages.en,{
   multiSearch:'Search types',multiClearChoices:'Clear selection',multiSelected:'{n} selected',
 });
-Object.assign(messages.ko,{privateLogout:'잠그기',privateRequired:'접속 세션이 끝났습니다. 이 페이지를 다시 여세요.'});
-Object.assign(messages.en,{privateLogout:'Lock',privateRequired:'Your access session ended. Reload this page.'});
+Object.assign(messages.ko,{privateLogout:'로그아웃',privateRequired:'접속 세션이 끝났습니다. 이 페이지를 다시 여세요.'});
+Object.assign(messages.en,{privateLogout:'Log out',privateRequired:'Your access session ended. Reload this page.'});
 Object.assign(messages.ko,{
   placePhotos:'장소 사진 보기',photoTitle:'이 장소의 사진',photoMissing:'확인된 사진이 없습니다.',
   photoFailed:'이 사진을 불러오지 못했습니다.',photoSource:'Google Maps 원본 사진',photoOpen:'사진 크게 보기',
@@ -261,6 +261,16 @@ Object.assign(messages.ko,{osmLocation:'무료 장소 검색을 쓰려면 위 �
   freePlaceSearch:'방문 장소 검색',osmSource:'OpenStreetMap에서 장소 열기',osmHours:'지도에 등록된 영업시간'});
 Object.assign(messages.en,{osmLocation:'Select a destination from the lookup above before using free place search.',
   freePlaceSearch:'Search for a stop',osmSource:'Open this place in OpenStreetMap',osmHours:'Published map opening hours'});
+Object.assign(messages.ko,{
+  loadVideo:'여행지 영상 보기',videoTitle:'여행지 영상',
+  youtubeSetup:'서버에 YouTube API 키를 설정해야 합니다.',youtubeBusy:'YouTube 요청이 많습니다. 잠시 후 다시 시도하세요.',
+  youtubeError:'YouTube 응답을 확인할 수 없습니다.',
+});
+Object.assign(messages.en,{
+  loadVideo:'Show destination video',videoTitle:'Destination video',
+  youtubeSetup:'Set the YouTube API key on the server.',youtubeBusy:'Too many YouTube requests. Try again shortly.',
+  youtubeError:'The YouTube response was unavailable.',
+});
 Object.assign(messages.ko,{
   tripDetailsTitle:'출발지·숙소·시간·장소 조건 (선택)',
   tripOrigin:'출발지',tripAccommodation:'숙소 유형',
@@ -311,10 +321,12 @@ const byId = id => document.getElementById(id);
 const form = byId('trip');
 const entries = byId('entries');
 const shareForm = byId('share');
-let lang = localStorage.getItem('trip-language') ?? (navigator.language.startsWith('ko') ? 'ko' : 'en');
+let lang = localStorage.getItem('trip-language') === 'en' ? 'en' : 'ko';
 if (!(lang in messages)) lang = 'ko';
 const t = key => messages[lang][key] ?? messages[lang].error;
 let { id, key } = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
+const itineraryView=new URLSearchParams(location.hash.slice(1)).get('view')==='itinerary';
+let itineraryDay='';
 let current;
 let accountEmail;
 let dirty = false;
@@ -578,7 +590,7 @@ function mapsCredit(source) {
     link.className='maps-credit';
     return link;
   }
-  const label = node('small','Google Maps');
+  const label = node('small',source==='official'?'Visit Busan':'Google Maps');
   label.className = 'maps-credit';
   return label;
 }
@@ -589,7 +601,25 @@ function placeCard(place) {
   if (place.address) area.append(node('p',place.address));
   if (place.businessStatus === 'CLOSED_TEMPORARILY') area.append(translated('p','temporarilyClosed'));
   if (place.businessStatus === 'CLOSED_PERMANENTLY') area.append(translated('p','permanentlyClosed'));
-  area.append(mapsCredit(place.sourceKind));
+  area.append(place.providerLabel?node('small',place.providerLabel):mapsCredit(place.sourceKind));
+  if (place.sourceKind==='official' && place.source) area.append(exteriorLink(place.source,'officialSite'));
+  if (accountEmail && place.id) {
+    const indicator=node('span');
+    indicator.setAttribute('role','status');
+    const save=button('saveFavorite',async()=>{
+      save.disabled=true;
+      try {
+        const response=await fetch('/api/favorites',{method:'PUT',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({id:place.id,saved:true}),signal:AbortSignal.timeout(10000)});
+        if (!response.ok) throw new Error();
+        indicator.replaceChildren(translated('span','favoriteSaved'));
+      } catch {
+        indicator.replaceChildren(translated('span','error'));
+        save.disabled=false;
+      }
+    });
+    area.append(save,indicator);
+  }
   for (const attribution of place.attributions ?? []) {
     try {
       const url = new URL(attribution.uri);
@@ -678,7 +708,7 @@ function fullPlace(data) {
   const card=placeCard(data);
   if(data.phone)card.append(node('p',t('phone')+' · '+data.phone));
   if(data.website)card.append(exteriorLink(data.website,'officialSite'));
-  if(data.source)card.append(exteriorLink(data.source,data.sourceKind==='osm'?'osmSource':'placeSource'));
+  if(data.source && data.sourceKind!=='official')card.append(exteriorLink(data.source,data.sourceKind==='osm'?'osmSource':'placeSource'));
   if(data.openingHoursText)card.append(node('p',t('osmHours')+' · '+data.openingHoursText));
   if(data.priceLevel && messages[lang][data.priceLevel])card.append(node('p',t('placePrice')+' · '+t(data.priceLevel)));
   if(data.reservable)card.append(translated('p','placeReserve'));
@@ -691,7 +721,31 @@ function fullPlace(data) {
   for(const [key,value] of Object.entries(data.parking ?? {})){
     if(value && messages[lang][key])card.append(translated('p',key));
   }
-  card.append(translated('p','noVideo'));
+  const videoArea=node('div');
+  videoArea.className='video-area';
+  const loadVideoBtn=button('loadVideo',async()=>{
+    loadVideoBtn.disabled=true;
+    videoArea.replaceChildren(loadVideoBtn,translated('p','searching'));
+    try{
+      const result=await provider('video',{name:data.name??'',lang},new AbortController().signal);
+      if(!result?.videoId){
+        videoArea.replaceChildren(loadVideoBtn,translated('p','noVideo'));
+      }else{
+        const iframe=document.createElement('iframe');
+        iframe.className='video-embed';
+        iframe.src='https://www.youtube-nocookie.com/embed/'+result.videoId;
+        iframe.title=result.title||t('videoTitle');
+        iframe.setAttribute('frameborder','0');
+        iframe.setAttribute('allowfullscreen','');
+        iframe.allow='encrypted-media';
+        videoArea.replaceChildren(iframe);
+      }
+    }catch(error){
+      videoArea.replaceChildren(loadVideoBtn,translated('p',navigator.onLine?error.message:'offline'));
+    }
+  });
+  videoArea.append(loadVideoBtn);
+  card.append(videoArea);
   return card;
 }
 function galleryPhoto(photo,stop) {
@@ -720,7 +774,16 @@ function galleryPhoto(photo,stop) {
     row.append(name);
     caption.append(row);
   }
-  caption.append(mapsCredit(),photoLink);
+  if (photo.license) {
+    const license=node(photo.licenseUrl?'a':'span',photo.license);
+    if (photo.licenseUrl) {
+      license.href=photo.licenseUrl;
+      license.target='_blank';
+      license.rel='noopener noreferrer';
+    }
+    caption.append(license);
+  } else caption.append(mapsCredit());
+  caption.append(photoLink);
   if(photo.source) caption.append(exteriorLink(photo.source,'photoSource'));
   figure.append(image,caption);
   return figure;
@@ -758,21 +821,24 @@ function onlinePlace(stop) {
 const transport = {DRIVE:['drive','driving'],WALK:['walk','walking'],BICYCLE:['cycle','bicycling'],TRANSIT:['transit','transit']};
 function mapDirections(stop,destination,origin,mode) {
   const link = translated('a','directions');
-  const fromOsm=origin?.placeId?.startsWith('osm_');
-  const toOsm=stop.placeId?.startsWith('osm_');
-  if(toOsm && (!origin || fromOsm)){
+  const internalPlace=id=>id?.startsWith('osm_') || id?.startsWith('official_');
+  const fromInternal=internalPlace(origin?.placeId);
+  const toInternal=internalPlace(stop.placeId);
+  if(toInternal && (!origin || fromInternal)){
     link.href='/go/maps?'+new URLSearchParams({to:stop.placeId,lang,
-      ...(fromOsm ? {from:origin.placeId} : {}),...(mode ? {mode} : {})});
+      ...(fromInternal ? {from:origin.placeId} : {}),...(mode ? {mode} : {})});
     link.target='_blank';
     link.rel='noopener';
     return link;
   }
-  const parameters = {api:'1',destination:stop.placeId ? 'place_id:'+stop.placeId : stop.name + ', ' + destination};
-  if (stop.placeId) parameters.destination_place_id = stop.placeId;
-  if (origin?.placeId) {
+  const googlePlace=stop.placeId && !toInternal;
+  const parameters = {api:'1',destination:googlePlace ? 'place_id:'+stop.placeId : [stop.name,destination].filter(Boolean).join(', ')};
+  if (googlePlace) parameters.destination_place_id = stop.placeId;
+  if (origin?.placeId && !fromInternal) {
     parameters.origin = 'place_id:'+origin.placeId;
     parameters.origin_place_id = origin.placeId;
   }
+  if (fromInternal && origin.name) parameters.origin=origin.name;
   if (mode) parameters.travelmode = transport[mode][1];
   link.href = 'https://www.google.com/maps/dir/?' + new URLSearchParams(parameters);
   link.target = '_blank';
@@ -1111,11 +1177,163 @@ function addStop(stop = {date:form.elements.start.value,time:'09:00',name:'',not
   row.append(button('remove', () => { row.remove(); dirty = true; }));
   entries.append(row);
 }
+Object.assign(messages.ko,{itineraryTab:'일정',directionsTab:'지도',tripDirections:'여행 경로'});
+Object.assign(messages.en,{itineraryTab:'Itinerary',directionsTab:'Map',tripDirections:'Trip directions'});
+Object.assign(messages.ko,{itineraryEdit:'조건 수정',itineraryAreaMap:'Google 지도에서 여행지 보기',itineraryBatch:'먼저 7일의 초안을 생성합니다. 이후 날짜는 조건 수정에서 선택해 생성할 수 있습니다.',itineraryAllDays:'전체 일정',itineraryDay:'{n}일차',itineraryLength:'{destination} {n}박 {d}일 여행'});
+Object.assign(messages.en,{itineraryEdit:'Edit conditions',itineraryAreaMap:'Open destination in Google Maps',itineraryBatch:'The first seven days are generated first. Select later dates in Edit conditions to generate the rest.',itineraryAllDays:'All days',itineraryDay:'Day {n}',itineraryLength:'{destination} · {n} nights, {d} days'});
+Object.assign(messages.ko,{itineraryEyebrow:'내 여행 일정',itineraryTabsLabel:'일정과 여행 경로',itineraryDatesLabel:'여행 날짜'});
+Object.assign(messages.en,{itineraryEyebrow:'My itinerary',itineraryTabsLabel:'Itinerary and directions',itineraryDatesLabel:'Travel dates'});
+Object.assign(messages.ko,{adminLink:'관리자 화면'});
+Object.assign(messages.en,{adminLink:'Admin'});
+Object.assign(messages.ko,{draftUnverifiedHours:'운영 시간이 미확인된 후보입니다. 확정 일정에 포함되지 않습니다.',draftCheckPlace:'장소 정보 확인'});
+Object.assign(messages.en,{draftUnverifiedHours:'Opening hours are unconfirmed. This candidate is outside the confirmed itinerary.',draftCheckPlace:'Check place information'});
+Object.assign(messages.ko,{draftUseUnverified:'미확인 상태로 일정에 추가'});
+Object.assign(messages.en,{draftUseUnverified:'Add as an unconfirmed stop'});
+Object.assign(messages.ko,{saveFavorite:'찜하기',favoriteSaved:'찜한 장소에 저장했습니다.',favoriteDraft:'찜한 장소를 추가했습니다. 날짜와 시간을 확인한 후 일정을 저장하세요.'});
+Object.assign(messages.en,{saveFavorite:'Save to favorites',favoriteSaved:'Saved to favorite places.',favoriteDraft:'Favorite added. Choose a date and time, then save the itinerary.'});
+Object.assign(messages.ko,{multiNoVerified:'확정할 수 있는 방문지가 없습니다. 아래에 실제 장소 후보가 있으면 운영시간과 길찾기를 확인해 일정에 담을 수 있습니다.'});
+Object.assign(messages.en,{multiNoVerified:'No stops could be verified. If a place is listed below, check its opening hours or directions before adding it.'});
+Object.assign(messages.ko,{itineraryDraftTitle:'날짜별 일정 초안'});
+Object.assign(messages.en,{itineraryDraftTitle:'Daily itinerary preview'});
+Object.assign(messages.ko,{itineraryMapCaption:'여행지 위치 · OpenStreetMap. 방문지 간 길찾기는 Google 지도에서 확인할 수 있습니다.'});
+Object.assign(messages.en,{itineraryMapCaption:'Destination location on OpenStreetMap. Open Google Maps for directions between stops.'});
+Object.assign(messages.ko,{preparationTitle:'준비물·예약 메모 (일정에 포함)',preparationNotes:'여행 메모',preparationChecklist:'준비물',
+  preparationAddItem:'준비물 추가',preparationReservations:'예약 메모',preparationAddReservation:'예약 메모 추가',
+  preparationDone:'준비 완료',preparationItem:'준비물 이름',preparationReservation:'예약 이름',preparationRemove:'이 항목 제거'});
+Object.assign(messages.en,{preparationTitle:'Packing and reservation notes (included in itinerary)',preparationNotes:'Trip notes',preparationChecklist:'Packing list',
+  preparationAddItem:'Add item',preparationReservations:'Reservation notes',preparationAddReservation:'Add reservation note',
+  preparationDone:'Packed',preparationItem:'Item name',preparationReservation:'Reservation name',preparationRemove:'Remove this item'});
+function addPreparationRow(kind,value={}) {
+  const section=byId('preparation-'+kind);
+  if (section.children.length >= (kind==='checklist'?60:40)) return;
+  const row=node('div');
+  row.className='preparation-row';
+  function field(key,type,stringValue,max) {
+    const label=node('label'),input=node(type==='textarea'?'textarea':'input');
+    if (input.tagName==='INPUT') input.type=type;
+    input.dataset.preparation=key;
+    if (max) input.maxLength=max;
+    input.value=stringValue ?? '';
+    label.append(translated('span',key),input);
+    row.append(label);
+    return input;
+  }
+  if (kind==='checklist') {
+    field('preparationItem','text',value.label,160);
+    field('preparationDone','checkbox').checked=Boolean(value.done);
+  } else {
+    field('preparationReservation','text',value.label,160);
+    field('date','date',value.date ?? form.elements.start.value);
+    field('notes','textarea',value.notes,500);
+  }
+  row.append(button('preparationRemove',()=>{row.remove();dirty=true;}));
+  section.append(row);
+}
+function readPreparation() {
+  const field=(row,key)=>row.querySelector(`[data-preparation="${key}"]`);
+  const checklist=[...byId('preparation-checklist').children].map(row=>({
+    label:field(row,'preparationItem').value.trim(),done:field(row,'preparationDone').checked,
+  })).filter(item=>item.label);
+  const reservations=[...byId('preparation-reservations').children].map(row=>({
+    label:field(row,'preparationReservation').value.trim(),date:field(row,'date').value,notes:field(row,'notes').value.trim(),
+  })).filter(item=>item.label || item.notes);
+  return {checklist,reservations,notes:byId('preparation-notes').value.trim()};
+}
+byId('preparation-add-item').addEventListener('click',()=>addPreparationRow('checklist'));
+byId('preparation-add-reservation').addEventListener('click',()=>addPreparationRow('reservations'));
+const itineraryPhotos=new Map();
+function addItineraryPhoto(place,card) {
+  const location=current?.data.location;
+  if (!location || !navigator.onLine || !place.name) return;
+  const coords=Number.isFinite(place.latitude) && Number.isFinite(place.longitude) ? place : location;
+  const key=JSON.stringify([place.id,lang,coords.latitude,coords.longitude]);
+  if (!itineraryPhotos.has(key)) {
+    const title=place.name.replace(/ 야외 산책로$| outdoor trails$/i,'');
+    const work=provider('destination-photos',{},new AbortController().signal,{
+      topics:[title],lang,kind:'attraction',latitude:coords.latitude,longitude:coords.longitude,
+      ...(place.id?.startsWith('official_')?{officialId:place.id}:{}),
+    },18000).then(items=>items[0]).catch(()=>null);
+    if (itineraryPhotos.size>=70) itineraryPhotos.delete(itineraryPhotos.keys().next().value);
+    itineraryPhotos.set(key,work);
+  }
+  void itineraryPhotos.get(key).then(photo=>{
+    if (!photo || !card.isConnected) return;
+    const figure=node('figure'),image=node('img'),credit=node('figcaption');
+    figure.className='itinerary-stop-photo';
+    image.src=photo.image;image.alt=photo.title;image.loading='lazy';image.decoding='async';
+    image.addEventListener('error',()=>figure.remove(),{once:true});
+    const source=exteriorLink(photo.source,'photoSource');
+    source.textContent=[photo.title,photo.author,photo.license].filter(Boolean).join(' · ');
+    credit.append(source);
+    figure.append(image,credit);
+    card.append(figure);
+  });
+}
+const plannerLayout=byId('planner-layout');
+function setItineraryView(view) {
+  plannerLayout.dataset.view=view;
+  byId('itinerary-tab').setAttribute('aria-pressed',String(view==='itinerary'));
+  byId('directions-tab').setAttribute('aria-pressed',String(view==='map'));
+}
+byId('itinerary-tab').addEventListener('click',()=>setItineraryView('itinerary'));
+byId('directions-tab').addEventListener('click',()=>{setItineraryView('map');refreshLeafletSize();});
+
+const mapDayColors=['#e74c3c','#2980b9','#27ae60','#8e44ad','#e67e22','#1abc9c','#d35400'];
+let leafletMap=null;
+let leafletLayers=[];
+function refreshLeafletSize(){if(leafletMap)requestAnimationFrame(()=>leafletMap.invalidateSize());}
+function updateItineraryLeafletMap(container,stops,location,filterDay){
+  if(!window.L)return;
+  if(!leafletMap){
+    leafletMap=L.map(container,{zoomControl:true,scrollWheelZoom:true});
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+      attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',maxZoom:19,
+    }).addTo(leafletMap);
+  }
+  leafletLayers.forEach(l=>leafletMap.removeLayer(l));
+  leafletLayers=[];
+  const filtered=filterDay?stops.filter(s=>s.date===filterDay):stops;
+  const withCoords=filtered.filter(s=>Number.isFinite(s.latitude)&&Number.isFinite(s.longitude));
+  if(!withCoords.length){
+    if(location)leafletMap.setView([location.latitude,location.longitude],11);
+    return;
+  }
+  const dates=[...new Set(withCoords.map(s=>s.date))].sort();
+  const dateColor=new Map(dates.map((d,i)=>[d,mapDayColors[i%mapDayColors.length]]));
+  const bounds=[];
+  let prev=null;
+  for(const[idx,stop] of withCoords.entries()){
+    const color=dateColor.get(stop.date)??'#555';
+    const icon=L.divIcon({
+      html:`<div style="background:${color};color:#fff;border-radius:50%;width:26px;height:26px;line-height:26px;text-align:center;font-weight:700;font-size:13px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${idx+1}</div>`,
+      className:'',iconSize:[26,26],iconAnchor:[13,13],
+    });
+    const marker=L.marker([stop.latitude,stop.longitude],{icon});
+    marker.bindPopup(`<strong>${stop.name||t('savedPlace')}</strong><br>${stop.date} ${stop.time}`);
+    marker.addTo(leafletMap);
+    leafletLayers.push(marker);
+    bounds.push([stop.latitude,stop.longitude]);
+    if(prev&&prev.date===stop.date){
+      const line=L.polyline([[prev.latitude,prev.longitude],[stop.latitude,stop.longitude]],{color,weight:3,opacity:0.65,dashArray:'6 5'});
+      line.bindTooltip(lang==='ko'?'경로 미확인 (직선)':'Route not verified (straight line)',{sticky:true});
+      line.addTo(leafletMap);leafletLayers.push(line);
+    }
+    prev=stop;
+  }
+  if(bounds.length)leafletMap.fitBounds(bounds,{padding:[24,24]});
+}
+
 function renderSchedule() {
   renderBudget();
   renderSwapHistory();
   const timeline = byId('timeline');
   timeline.replaceChildren();
+  const showDirections=Boolean((current?.data.stops.length || (current && itineraryView)) && !offlineView && navigator.onLine);
+  byId('directions-panel').hidden=!showDirections;
+  byId('itinerary-tabs').hidden=!showDirections;
+  const directions=byId('directions-stops');
+  directions.replaceChildren();
+  if (!showDirections) setItineraryView('itinerary');
   if (!current) {
     timeline.append(translated('p','empty'));
     return;
@@ -1123,23 +1341,82 @@ function renderSchedule() {
   const { destination, start, end, stops } = current.data;
   const fmt = new Intl.DateTimeFormat(lang, {dateStyle:'medium',timeZone:'UTC'});
   const format = value => fmt.format(new Date(value));
+  if (itineraryView) {
+    const scheduleTitle=byId('schedule-title');
+    scheduleTitle.dataset.text=stops.length?'schedule':'itineraryDraftTitle';
+    scheduleTitle.textContent=t(scheduleTitle.dataset.text);
+    const mapEl=byId('itinerary-map');
+    const coords=current.data.location;
+    const hasMapCoords=coords && stops.some(s=>Number.isFinite(s.latitude));
+    mapEl.hidden=!showDirections || !hasMapCoords;
+    byId('itinerary-map-caption').hidden=!showDirections || !coords;
+    if (!mapEl.hidden) updateItineraryLeafletMap(mapEl,stops,coords,itineraryDay);
+    const span=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1;
+    byId('itinerary-heading').hidden=false;
+    const length = lang === 'en'
+      ? `${destination} · ${span-1} ${span===2?'night':'nights'}, ${span} ${span===1?'day':'days'}`
+      : t('itineraryLength').replace('{destination}',()=>destination).replace('{n}',String(span-1)).replace('{d}',String(span));
+    byId('itinerary-title').textContent=length;
+    byId('itinerary-period').textContent=fmt.formatRange(new Date(start),new Date(end));
+    byId('itinerary-area-map').hidden=false;
+    byId('itinerary-area-map').href='https://www.google.com/maps/search/?'+new URLSearchParams({api:'1',query:destination});
+    const dateBar=byId('itinerary-days');
+    dateBar.hidden=false;
+    dateBar.replaceChildren();
+    if (itineraryDay<start || itineraryDay>end) itineraryDay='';
+    const firstDates=Array.from({length:Math.min(span,7)},(_,index)=>new Date(Date.parse(start)+index*86400000).toISOString().slice(0,10));
+    const days=Map.groupBy(weatherData?.hourly ?? [],reading=>reading.day);
+    for (const date of ['',...new Set([...firstDates,...stops.map(stop=>stop.date)])]) {
+      const label=date ? t('itineraryDay').replace('{n}',String(Math.round((Date.parse(date)-Date.parse(start))/86400000)+1))+' · '+format(date) : t('itineraryAllDays');
+      const control=node('button',label);
+      control.type='button';
+      control.setAttribute('aria-pressed',String(itineraryDay===date));
+      if (date) {
+        const probabilities=(days.get(date) ?? []).map(reading=>reading.precipitation_probability).filter(Number.isFinite);
+        control.append(node('small',probabilities.length ? t('precipitation_probability')+' '+Math.max(...probabilities)+'%' : t('noForecast')));
+      }
+      control.addEventListener('click',()=>{
+        itineraryDay=date;
+        renderSchedule();
+        dateBar.querySelector('[aria-pressed=true]')?.focus();
+      });
+      dateBar.append(control);
+    }
+    filterItineraryPreviews();
+  }
   timeline.append(node('h3',destination),node('p',fmt.formatRange(new Date(start),new Date(end))));
   for (const [index,stop] of stops.entries()) {
     const article = node('article');
     article.className = 'stop';
+    article.classList.toggle('outside-itinerary-day',Boolean(itineraryDay && stop.date!==itineraryDay));
     article.append(node('p',format(stop.date) + ' · ' + stop.time + (stop.endTime ? ' – ' + stop.endTime : '')),
       stop.name ? node('h3',stop.name) : translated('h3','savedPlace'),node('p',stop.notes));
+    if (itineraryView && stop.name && stop.placeId && !offlineView) addItineraryPhoto({id:stop.placeId,name:stop.name},article);
     if (stop.protection) article.append(translated('p',stop.protection));
     if (!offlineView && navigator.onLine) {
+      const link=mapDirections(stop,destination);
+      delete link.dataset.text;
+      link.textContent=stop.name || t('savedPlace');
+      const entry=node('li');
+      entry.hidden=Boolean(itineraryDay && stop.date!==itineraryDay);
+      entry.append(link);
+      directions.append(entry);
       if (current.permission==='owner' && current.data.location && stop.endTime && !stop.protection) article.append(swapBox(stop));
       article.append(mapDirections(stop,destination));
       if (stop.placeId) article.append(onlinePlace(stop));
       const next = stops[index+1];
-      if (stop.placeId && next?.placeId && stop.placeId !== next.placeId && stop.date === next.date) {
+      if (stop.placeId && next?.placeId && ![stop.placeId,next.placeId].some(id=>id.startsWith('official_')) &&
+          stop.placeId !== next.placeId && stop.date === next.date) {
         article.append(routePanel(stop,next,destination));
       }
     }
     timeline.append(article);
+  }
+}
+function filterItineraryPreviews() {
+  if (!itineraryView) return;
+  for (const preview of byId('multi-results').querySelectorAll('[data-preview-date]')) {
+    preview.hidden=Boolean(itineraryDay && itineraryDay!==preview.dataset.previewDate);
   }
 }
 function apply(result) {
@@ -1174,6 +1451,13 @@ function apply(result) {
   byId('trip-must-visit').value=td.mustVisit ?? '';
   byId('trip-exclude').value=td.exclude ?? '';
   const tp=result.data.travelPreferences ?? {};
+  const preparation=result.data.preparation ?? {};
+  byId('preparation-notes').value=preparation.notes ?? '';
+  byId('preparation-checklist').replaceChildren();
+  byId('preparation-reservations').replaceChildren();
+  for (const item of preparation.checklist ?? []) addPreparationRow('checklist',item);
+  for (const item of preparation.reservations ?? []) addPreparationRow('reservations',item);
+  byId('draft-preferences').value=tp.request ?? '';
   for (const [group,prefix] of Object.entries(stylePrefixes)) {
     const checked=new Set(tp[group] ?? []);
     for (const cb of form.querySelectorAll(`input[name^="${prefix}"]`)) cb.checked=checked.has(cb.value);
@@ -1385,6 +1669,8 @@ function translate() {
   document.documentElement.lang = lang;
   byId('language').textContent = lang === 'ko' ? 'English' : '한국어';
   for (const el of document.querySelectorAll('[data-text]')) el.textContent = t(el.dataset.text);
+  byId('itinerary-tabs').setAttribute('aria-label',t('itineraryTabsLabel'));
+  byId('multi-dates').setAttribute('aria-label',t('itineraryDatesLabel'));
   status(statusKey);
 }
 form.addEventListener('input', event => {
@@ -1466,6 +1752,7 @@ byId('load-weather').addEventListener('click',async event => {
     if (!controller.signal.aborted) control.disabled = false;
   }
   showWeather();
+  if (itineraryView) renderSchedule();
 });
 const suggestionResults = byId('recommend-results');
 const suggestionStatus = byId('recommend-status');
@@ -1575,9 +1862,11 @@ function draftMessage(key) {
   draftStatus.replaceChildren(...(key ? [translated('p',key)] : []));
 }
 function draftInputs() {
+  const foodTypes=current?.data.travelPreferences?.foodTypes ?? [];
   return { location:selectedLocation,date:byId('draft-date').value,first:byId('draft-first').value,last:byId('draft-last').value,
     mode:byId('draft-mode').value,limit:Number(byId('draft-maximum').value),preferences:byId('draft-preferences').value,
     exclude:[...new Set([...entries.children].map(row=>row.dataset.placeId).filter(Boolean))],
+    ...(foodTypes.length ? {foodTypes} : {}),
   };
 }
 function existingDraftDate(date) {
@@ -1621,7 +1910,7 @@ draftGenerate.addEventListener('click',async () => {
   const {date,location,first,last,mode,limit}=input;
   const {start,end}=form.elements;
   if (!location || !start.value || !end.value || !date || date<start.value || date>end.value ||
-      !first || !last || first>=last || !mode || !Number.isInteger(limit) || limit<1 || limit>5) return draftMessage('draftInput');
+      !first || !last || first>=last || !mode || !Number.isInteger(limit) || limit<1 || limit>8) return draftMessage('draftInput');
   if (existingDraftDate(date)) return draftMessage('draftExisting');
   draft=null;
   draftApply.hidden=true;
@@ -1646,7 +1935,9 @@ draftApply.addEventListener('click',() => {
       input.date<form.elements.start.value || input.date>form.elements.end.value) return draftMessage('draftChanged');
   if (existingDraftDate(input.date)) return draftMessage('draftExisting');
   for (const visit of draft.result.visits) {
-    addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:visit.place.id,mode:visit.mode,name:'',notes:''});
+    const p=visit.place;
+    addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,name:'',notes:'',
+      ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});
   }
   dirty=true;
   draft=null;
@@ -1658,13 +1949,73 @@ draftCancel.addEventListener('click',()=> {
   freezeDraftControls(false);
   draftMessage();
 });
+Object.assign(messages.ko,{
+  multiReplaceExisting:'선택 날짜의 변경 가능 일정을 새 초안으로 교체',
+  multiReplaceReview:'검토 결과를 적용하면 이 날짜의 기존 방문 장소가 교체됩니다.',
+  multiReplaceProtected:'고정·예약·방문 완료 장소가 있는 날짜는 전체 교체할 수 없습니다.',
+  multiFillReview:'기존 일정을 유지하고 빈 시간대에만 방문 장소를 추가합니다.',
+  multiFillNeedTime:'빈 시간대를 확인하려면 기존 방문의 시작 시각을 입력하세요.',
+  draftNoGap:'기존 일정 사이에 추가할 수 있는 빈 시간대가 없습니다.',
+  draftOccupied:'기존 일정과 겹치는 제안을 제외했습니다.',
+  draftExistingTransferUnknown:'기존 방문의 장소 ID가 없어 연결 이동시간을 확인하지 못했습니다.',
+});
+Object.assign(messages.en,{
+  multiReplaceExisting:'Replace editable itineraries on selected dates',
+  multiReplaceReview:'Applying this draft replaces the existing stops on this date.',
+  multiReplaceProtected:'Dates with fixed, booked or visited stops cannot be replaced in full.',
+  multiFillReview:'This draft fills gaps while keeping existing stops.',
+  multiFillNeedTime:'Enter a start time for existing stops to find usable gaps.',
+  draftNoGap:'There is no available time between existing stops.',
+  draftOccupied:'A proposed stop overlapped an existing stop and was skipped.',
+  draftExistingTransferUnknown:'Travel time to or from an existing stop could not be checked without a place ID.',
+});
+const stopRowsForDate=date=>[...entries.children].filter(row=>row.querySelector('[data-field="date"]').value===date);
+function occupiedForDate(date) {
+  const stops=stopRowsForDate(date).map(row=>{
+    const value=field=>row.querySelector('[data-field="'+field+'"]').value;
+    return {time:value('time'),endTime:value('endTime'),...(row.dataset.placeId?{placeId:row.dataset.placeId}:{})};
+  }).sort((a,b)=>a.time.localeCompare(b.time));
+  if (stops.some(stop=>!stop.time)) return;
+  return stops.map((stop,index)=>({
+    ...stop,endTime:stop.endTime>stop.time?stop.endTime:stops.slice(index+1).find(next=>next.time>stop.time)?.time ?? '24:00',
+  }));
+}
 const multiDay=initMultiDay({
   byId,node,button,translated,t,form,provider,placeCard,getLang:()=>lang,onDirty:()=>{dirty=true;},
   readLocation:()=>selectedLocation,existingDate:existingDraftDate,
   existingIds:()=>[...new Set([...entries.children].map(row=>row.dataset.placeId).filter(Boolean))],
-  accept:visit=>addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:visit.place.id,mode:visit.mode,
-    protection:visit.protection,name:'',notes:''}),
+  getGlobalPreferences:()=>byId('draft-preferences').value.trim(),
+  getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
+  occupiedForDate,
+  replacementSignature:date=>{
+    const rows=stopRowsForDate(date);
+    if (!rows.length || rows.some(row=>row.querySelector('[data-field="protection"]').value!=='open')) return;
+    return JSON.stringify(rows.map(row=>[row.dataset.placeId,[...row.querySelectorAll('input,select,textarea')]
+      .map(input=>[input.value,input.checked])]));
+  },
+  removeDateStops:date=>stopRowsForDate(date).forEach(row=>row.remove()),
+  onPreview:filterItineraryPreviews,
+  previewPhoto:itineraryView ? addItineraryPhoto : undefined,
+  overlapsVisit:visit=>occupiedForDate(visit.date)?.some(stop=>stop.time<visit.endTime && visit.time<stop.endTime) ?? true,
+  accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,
+    protection:visit.protection,name:notes || p.sourceKind==='official'?p.name:'',notes,
+    ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});},
 });
+if (itineraryView) {
+  document.body.dataset.itineraryView='';
+  byId('itinerary-edit').addEventListener('click',()=>{
+    byId('editor').toggleAttribute('data-expanded');
+    if (byId('editor').hasAttribute('data-expanded')) {
+      byId('multi-day').open=true;
+      byId('editor').scrollIntoView({block:'start'});
+    }
+  });
+  byId('itinerary-save').addEventListener('click',()=>{
+    if (!byId('multi-apply').hidden) byId('multi-apply').click();
+    form.requestSubmit(form.querySelector('[data-text=save]'));
+  });
+  byId('itinerary-share').addEventListener('click',()=>byId('sharing').scrollIntoView({block:'start'}));
+}
 initStyleSection();
 byId('add').addEventListener('click', () => { addStop(); dirty = true; });
 byId('print').addEventListener('click', () => window.print());
@@ -1709,7 +2060,19 @@ form.addEventListener('submit', async event => {
     };
   }
   const travelPreferences=collectTravelPreferences();
-  if (travelPreferences) data.travelPreferences=travelPreferences;
+  const request=byId('draft-preferences').value.trim();
+  const preparation=readPreparation();
+  if (preparation.reservations.some(item=>!item.label || !item.date || item.date<data.start || item.date>data.end)) {
+    byId('trip-preparation').open=true;
+    return status('invalid');
+  }
+  if(preparation.checklist.length || preparation.reservations.length || preparation.notes) data.preparation=preparation;
+  const analysis=current?.data.travelPreferences?.analysis;
+  const foodTypes=current?.data.travelPreferences?.foodTypes;
+  if (travelPreferences || request || analysis || foodTypes?.length) {
+    data.travelPreferences={...travelPreferences,...(request ? {request} : {}),...(analysis?{analysis}:{}),
+      ...(foodTypes?.length?{foodTypes}:{})};
+  }
   if (selectedLocation) data.location = selectedLocation;
   if (current) data.version = current.version;
   const submit = event.submitter;
@@ -1731,7 +2094,7 @@ shareForm.addEventListener('submit', async event => {
   const {mode,hours} = Object.fromEntries(new FormData(shareForm));
   try {
     const {secret,managementId,origin} = await api('POST','/shares',{permission:mode === 'edit' ? 'edit' : 'view',snapshot:mode === 'snapshot',hours:Number(hours)});
-    const url = new URL('/',origin ?? location.origin);
+    const url = new URL('/planner',origin ?? location.origin);
     url.hash = new URLSearchParams({id,key:secret});
     links.push({secret,managementId,url:url.href});
     renderLinks();
@@ -1845,7 +2208,7 @@ async function loadMyTrips() {
           if(!r.ok)throw new Error();
           status('tripDeleted');
           await loadMyTrips();
-          if(id===trip.id){id=undefined;key=undefined;location.hash='';current=undefined;apply({stops:[],destination:'',start:'',end:''});}
+          if (id === trip.id) location.replace('/planner');
         }catch{status('error');}
         finally{delBtn.disabled=false;}
       });
@@ -1873,10 +2236,56 @@ byId('copy-shared-trip').addEventListener('click',async event=>{
   finally{control.disabled=false;}
 });
 await sync();
+const favorite=new URLSearchParams(location.hash.slice(1)).get('favorite');
+if (favorite && current?.permission==='owner' && /^[\w-]{1,200}$/.test(favorite)) {
+  try {
+    const ids=await fetch('/api/favorites',{signal:AbortSignal.timeout(6000)}).then(r=>r.ok?r.json():[]);
+    if (ids.includes(favorite)) {
+      const place=await provider('maps/place',{id:favorite,lang},new AbortController().signal);
+      if (place) {
+        addStop({date:current.data.start,time:'',name:place.name,placeId:favorite,notes:''});
+        dirty=true;
+        byId('editor').setAttribute('data-expanded','');
+        entries.lastElementChild?.querySelector('[data-field=time]')?.focus();
+        status('favoriteDraft');
+      }
+    }
+  } catch {status('error');}
+  const fragment=new URLSearchParams(location.hash.slice(1));
+  fragment.delete('favorite');
+  history.replaceState(null,'','#'+fragment);
+}
+if (itineraryView && current?.data.location && navigator.onLine) byId('load-weather').click();
+if (itineraryView && current?.permission==='owner' && id && !current.data.stops.length) {
+  const draftKey='draft-selection:'+id;
+  const saved=sessionStorage.getItem(draftKey);
+  if (saved) {
+    const preview=byId('itinerary-preview');
+    preview.append(byId('multi-status'),byId('multi-results'));
+    byId('itinerary-preview-actions').append(byId('multi-cancel'),byId('multi-apply'));
+    preview.hidden=false;
+    const prefs=current.data.travelPreferences;
+    const request=[
+      prefs?.analysis?.required && 'Required: '+prefs.analysis.required,
+      prefs?.analysis?.excluded && 'Exclude: '+prefs.analysis.excluded,
+      prefs?.analysis?.daily && 'Daily requests: '+prefs.analysis.daily,
+      prefs?.analysis?.food && 'Food: '+prefs.analysis.food,
+      prefs?.request,prefs?.styles?.length ? 'Travel styles: '+prefs.styles.join(', ') : '',
+    ].filter(Boolean).join('\n').slice(0,1200);
+    const retry=byId('itinerary-regenerate');
+    retry.addEventListener('click',()=>{
+      byId('itinerary-batch').hidden=!multiDay.startRecommendation(JSON.parse(saved),request);
+      sessionStorage.setItem(draftKey+'-started','1');
+    });
+    retry.hidden=false;
+    if (!sessionStorage.getItem(draftKey+'-started')) retry.click();
+  }
+}
 try {
   const access=await fetch('/api/private-status',{cache:'no-store',signal:AbortSignal.timeout(4000)});
   if (access.ok) {
     const config=await access.json();
+    byId('admin-link').hidden=!config.admin;
     if(config.enabled)byId('private-logout').hidden=false;
     if(config.email || config.username) {
       accountEmail=config.email ?? config.username;

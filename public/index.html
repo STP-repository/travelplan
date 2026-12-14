@@ -1,197 +1,610 @@
-<!doctype html>
-<html lang="ko">
-<head>
+<!doctype html><html lang="ko"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>트래블플랜</title>
-<link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.js"></script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DH TRAVEL</title>
+<link rel="icon" href="/LOGO.png" type="image/png">
+<link rel="stylesheet" href="/brand.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f6;color:#20342e;font:16px/1.5 'Malgun Gothic',Arial,sans-serif}
+a{color:#12634e;text-decoration:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid #dce5df;background:white;border-radius:10px;padding:9px 18px;min-height:40px}
+button:hover{border-color:#16765d;background:#e8f4ed;color:#12634e}
+button.primary{background:#16765d;color:white;border-color:#16765d;font-weight:700}
+button.primary:hover{background:#0f4f3a;border-color:#0f4f3a;color:white}
+button:disabled{opacity:.55;cursor:not-allowed}
+input,select,textarea{width:100%;border:1px solid #d6e1da;border-radius:9px;padding:10px 12px;background:white;min-height:44px}
+textarea{min-height:80px;resize:vertical}
+input:focus,select:focus,textarea:focus{outline:2px solid #16765d;outline-offset:1px}
+[hidden],[style*="display:none"]{display:none!important}
+
+/* ── Header ── */
+header{background:white;border-bottom:1px solid #e1e8e3;position:sticky;top:0;z-index:10}
+.bar{max-width:1220px;margin:auto;display:flex;align-items:center;justify-content:space-between;padding:12px 24px;gap:12px;flex-wrap:wrap}
+.brand{font-size:22px;font-weight:900;letter-spacing:-1px;color:#12634e;white-space:nowrap}
+.bar nav{display:flex;gap:6px}
+.bar nav :is(button,a){display:inline-flex;align-items:center;min-height:44px;padding:7px 13px;border:1px solid #dce5df;border-radius:10px}
+.bar nav button.navcurrent{background:#e8f4ed;color:#12634e;border-color:#16765d;font-weight:700}
+.bar nav button.navcurrent:hover{background:#0f4f3a;border-color:#0f4f3a}
+.hright{display:flex;gap:8px;align-items:center}
+.hright button{min-height:36px;padding:6px 14px;font-size:14px;border-radius:8px}
+#logout-btn{background:#16765d;color:white;border-color:#16765d}
+#logout-btn:hover{background:#0f4f3a;border-color:#0f4f3a}
+
+/* ── Main layout ── */
+main{max-width:1220px;margin:auto;padding:0 24px 80px}
+
+/* ── Hero card ── */
+.hero-card{display:flex;align-items:center;justify-content:space-between;gap:32px;background:#d0eee5;border-radius:28px;padding:44px 52px;margin:28px 0 28px}
+.hero-left{flex:1;min-width:0}
+.eyebrow-txt{font-size:12px;letter-spacing:3px;color:#0f5e44;font-weight:700;margin-bottom:10px;text-transform:uppercase}
+.hero-card h1{font-size:clamp(26px,4.5vw,44px);font-weight:900;letter-spacing:-1.5px;margin:0 0 12px;color:#0d2820;line-height:1.1}
+.hero-card p{color:#355a4e;font-size:17px;margin:0}
+.hero-logo{flex-shrink:0;width:160px;height:160px;display:flex;align-items:center;justify-content:center}
+.hero-logo img{width:100%;height:100%;object-fit:contain;border-radius:16px}
+
+/* ── Ask panel ── */
+.ask-panel{background:white;border:1px solid #e0e7e2;border-radius:18px;padding:22px 24px;margin-bottom:28px}
+.ask-label{display:block;font-weight:700;font-size:15px;margin-bottom:8px;color:#0d2820}
+.ask-panel textarea{min-height:64px;border-radius:12px;font-size:15px;line-height:1.6;border-color:#d6e1da}
+.ask-panel .primary{margin-top:12px;font-size:15px;padding:12px 24px;min-height:48px;border-radius:12px}
+
+/* ── Section title ── */
+.sectiontitle{font-size:17px;font-weight:800;margin:28px 0 14px;color:#0d2820;letter-spacing:-.3px}
+
+/* ── Mode cards ── */
+.modes{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:4px}
+.mode-btn{text-align:left;padding:18px 14px;min-height:110px;display:grid;gap:5px;border:1px solid #dce5df;background:white;transition:border-color .15s,background .15s;border-radius:16px}
+.mode-btn:hover{border-color:#16765d;background:#f0faf5}
+.mode-btn.active{border-color:#16765d;background:#e8f4ed}
+.mode-btn .mode-symbol{font-size:20px;color:#16765d}
+.mode-btn .mode-title{font-size:14px;font-weight:800;color:#0d2820;line-height:1.3}
+.mode-btn .mode-sub{font-size:12px;color:#67766e;line-height:1.3}
+
+/* ── Themes ── */
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:28px}
+.theme-card{text-align:left;padding:24px 20px;display:flex;flex-direction:column;gap:6px;border-radius:20px;min-height:120px;color:white;border:none;cursor:pointer;transition:filter .15s}
+.theme-card:hover{filter:brightness(1.07)}
+.theme-backpack{background:linear-gradient(135deg,#2563eb 0%,#1e40af 100%)}
+.theme-food{background:linear-gradient(135deg,#ea580c 0%,#c2410c 100%)}
+.theme-healing{background:linear-gradient(135deg,#16a34a 0%,#15803d 100%)}
+.theme-icon{font-size:24px}
+.theme-title{font-size:18px;font-weight:800}
+.theme-sub{font-size:13px;opacity:.85;line-height:1.3}
+
+/* ── Saved preview in home ── */
+.savedbox{background:white;border:1px solid #e0e7e2;border-radius:18px;padding:20px 24px;margin-bottom:20px}
+.savedbox b{display:block;font-size:15px;font-weight:700;margin-bottom:10px;color:#0d2820}
+.saved-item{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid #e8f0ea}
+.saved-item:last-child{border-bottom:0}
+.saved-link{font-weight:700;color:#12634e;font-size:14px}
+.saved-link:hover{text-decoration:underline}
+.saved-item small{font-size:12px;color:#67766e}
+#saved-view-all{margin-top:10px;font-size:13px;padding:6px 14px;min-height:32px;width:100%}
+
+/* ── Login hint ── */
+.subtle{background:#f0faf5;border-radius:12px;padding:16px;margin-bottom:20px}
+.subtle b{display:block;margin-bottom:6px;color:#0d2820}
+.subtle .muted{color:#67766e;font-size:13px;margin:0}
+
+/* ── Form section back row ── */
+.form-back-row{margin-bottom:20px;display:flex;align-items:center;gap:14px}
+
+/* ── AI 자동 추천: travel type cards ── */
+.auto-type-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0 8px}
+.auto-type-card{text-align:left;padding:22px 16px;display:grid;gap:6px;border:1px solid #dce5df;background:white;border-radius:16px;cursor:pointer;transition:border-color .15s,background .15s;min-height:120px}
+.auto-type-card:hover{border-color:#16765d;background:#f0faf5}
+.auto-type-icon{font-size:28px}
+.auto-type-name{font-size:16px;font-weight:800;color:#0d2820;line-height:1.3}
+.auto-type-sub{font-size:12px;color:#67766e;line-height:1.4}
+@media(max-width:600px){.auto-type-cards{grid-template-columns:1fr}}
+
+/* ── Home grid ── */
+.homegrid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px;align-items:start}
+.panel{background:white;border:1px solid #e0e7e2;border-radius:18px;padding:24px;min-width:0}
+.panel h2{font-size:20px;font-weight:800;margin:0 0 18px;letter-spacing:-.3px}
+.panel h3{font-size:14px;font-weight:700;margin:16px 0 8px;color:#3d5a4f}
+.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
+label>span{display:block;font-weight:600;font-size:14px;margin-bottom:5px;color:#3d5a4f}
+
+/* ── Style chips ── */
+.chip-label{display:inline-flex;align-items:center;gap:5px;padding:6px 12px;border:1px solid #dce5df;border-radius:20px;cursor:pointer;font-size:13px;background:white;margin:3px;min-height:34px;user-select:none}
+.chip-label:hover{border-color:#16765d;background:#e8f4ed}
+.chip-label:has(.chip-cb:checked){background:#16765d;color:white;border-color:#16765d}
+.chip-label:has(.chip-cb:checked) span,.scope-opt:has(.scope-rb:checked) span{color:inherit}
+.chip-cb{position:absolute;opacity:0;width:1px;height:1px;min-height:0;pointer-events:none}
+.chip-label:focus-within{outline:2px solid #12634e;outline-offset:2px}
+
+/* ── Scope selector ── */
+.scope-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.scope-opt{display:inline-flex;align-items:center;padding:7px 18px;border:1px solid #dce5df;border-radius:20px;cursor:pointer;font-size:14px;font-weight:600;background:white;user-select:none}
+.scope-opt:hover{border-color:#16765d;background:#e8f4ed}
+.scope-opt:has(.scope-rb:checked){background:#16765d;color:white;border-color:#16765d}
+.scope-rb{position:absolute;opacity:0;width:1px;height:1px;min-height:0;pointer-events:none}
+.scope-opt:focus-within{outline:2px solid #12634e;outline-offset:2px}
+
+/* ── Check line ── */
+.checkline{display:flex;align-items:center;gap:8px;color:#16765d;font-size:13px;font-weight:600;margin:16px 0 10px}
+.checkline::before{content:'✓';font-size:16px}
+
+/* ── Generate button ── */
+.wide{width:100%;margin-top:12px;font-size:15px;padding:12px;min-height:48px;border-radius:12px}
+.form-status{font-size:13px;min-height:1.4em;margin-top:8px;color:#c0392b}
+.form-status.info{color:#67766e}
+.wizard-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:12px}
+#request-review{margin-top:12px}
+#wizard-progress{display:block;width:100%;margin:.5rem 0}
+
+/* ── Destination results dropdown ── */
+#dest-results{position:absolute;z-index:20;background:white;border:1px solid #d6e1da;border-radius:10px;width:100%;max-height:220px;overflow-y:auto;box-shadow:0 4px 16px #0d282020;margin-top:2px}
+.dest-result-btn{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:10px 14px;min-height:36px;background:transparent;border-bottom:1px solid #f0f4f2}
+.dest-result-btn:last-child{border-bottom:0}
+.dest-result-btn:hover{background:#e8f4ed;color:#12634e}
+.dr-region{color:#67766e;font-size:13px}
+#dest-wrap{position:relative;margin-bottom:12px}
+
+/* ── Aside ── */
+.aside .subtle{background:#f0faf5;border-radius:12px;padding:16px;margin-top:16px}
+.aside .subtle b{display:block;margin-bottom:6px;color:#0d2820}
+.aside p{margin:8px 0;color:#3d5a4f;font-size:14px}
+.aside .muted{color:#67766e;font-size:13px}
+
+/* ── Recommend section ── */
+#sec-recommend main-rec{max-width:1220px;margin:auto;padding:28px 24px 60px}
+.rec-wrap{max-width:1220px;margin:auto;padding:28px 24px 60px}
+.rec-back-row{margin-bottom:20px}
+.rec-title-row{margin-bottom:20px}
+.rec-title-row h1{font-size:30px;font-weight:900;margin:0 0 6px;letter-spacing:-.5px}
+.rec-status{font-size:16px;color:#52625a;margin-bottom:12px}
+.rec-status:empty{margin:0}
+.rec-status.error{color:#c0392b}
+.rec-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.food-chip-list{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.75rem}
+.rec-card{background:white;border:1px solid #dce5df;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.rec-body{padding:0 20px 20px;flex:1;display:flex;flex-direction:column;gap:8px}
+.rec-name{font-size:20px;font-weight:800;margin:0;color:#0d2820}
+.rec-region{font-size:13px;color:#67766e;margin:0}
+.rec-reason{font-size:16px;color:#3d5a4f;margin:0;line-height:1.5;overflow-wrap:anywhere}
+.rec-photo-gallery:empty{min-height:1px}
+.rec-photo-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem;margin:.5rem 0;align-items:start}
+.rec-photo-gallery h3,.rec-photo-gallery>.photo-status{grid-column:1/-1;margin:0}
+.rec-photo-gallery figure{margin:0;min-width:0}
+.rec-photo-gallery a{display:block;overflow-wrap:anywhere}
+.rec-photo-gallery img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#e8f4ed}
+.rec-photo-gallery figcaption{font-size:.8rem;line-height:1.35;margin-top:.25rem}
+.rec-photo-gallery figcaption a{display:inline;text-decoration:underline}
+#favorites-list{display:grid;gap:12px}
+#favorites-list article{display:grid;gap:10px}
+#rec-more{margin-top:1rem;min-height:44px}
+.backpack-site{border-top:1px solid #e0e7e2;padding-top:12px;margin-top:12px;overflow-wrap:anywhere}
+.backpack-site p{margin:.4rem 0}
+.backpack-site a{display:inline-block;padding:7px 0;text-decoration:underline}
+.backpack-site ul{margin:.3rem 0;padding-inline-start:1.3rem}
+#backpack-row{margin:16px 0}
+#backpack-row summary{cursor:pointer;min-height:44px;padding:10px 0;font-weight:700}
+.check-option{display:flex;gap:.55rem;align-items:center;min-height:44px}
+.check-option input{width:18px;min-height:18px;margin:0}
+.check-option span{margin:0}
+.rec-weather{margin:0;color:#67766e}
+.rec-duration{margin:0;color:#67766e}
+.rec-select-btn{margin-top:auto;width:100%;padding:10px;font-size:14px;border-radius:10px}
+.rec-loading{display:flex;align-items:center;gap:10px;color:#67766e;padding:20px 0;font-size:15px}
+.rec-loading::before{content:'⟳';font-size:20px;animation:spin 1.2s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ── My trips section ── */
+.mytrips-wrap{max-width:1220px;margin:auto;padding:28px 24px 60px}
+.mytrips-wrap h1{font-size:30px;font-weight:900;margin:0 0 20px;letter-spacing:-.5px}
+.trip-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;background:white;border:1px solid #e0e7e2;border-radius:12px;margin-bottom:10px;flex-wrap:wrap}
+.trip-info{flex:1;min-width:0}
+.trip-dest{font-size:16px;font-weight:700;overflow-wrap:anywhere;color:#0d2820}
+.trip-dates{font-size:13px;color:#67766e;margin-top:2px}
+.trip-open-btn{padding:7px 18px;min-height:36px;font-size:14px;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap;flex-shrink:0}
+.trip-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.trip-delete-btn{padding:7px 14px;min-height:36px;font-size:14px;border-radius:8px;white-space:nowrap;color:#c0392b;border-color:#f0c8c0;background:#fff8f7}
+.trip-delete-btn:hover{background:#fde8e4;border-color:#c0392b;color:#9b2c2c}
+.mytrips-actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+
+/* ── Bottom nav (mobile) ── */
+.bottom{display:none}
+
+/* ── Responsive ── */
+@media(max-width:1024px){
+  .modes{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:860px){
+  .bar nav{display:none}
+  .bottom{display:flex;position:fixed;bottom:0;left:0;right:0;background:white;border-top:1px solid #dce5df;justify-content:space-around;padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:11}
+  .bottom :is(button,a){border:0;background:transparent;font-size:13px;padding:6px;min-height:44px;min-width:44px;color:#20342e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+  .bottom button.navcurrent{color:#12634e;font-weight:700}
+  .themes{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:760px){
+  .modes{grid-template-columns:repeat(2,1fr)}
+  .homegrid{grid-template-columns:1fr}
+  .aside{display:none}
+  .rec-grid{grid-template-columns:1fr}
+  main{padding-bottom:70px}
+  .rec-wrap,.mytrips-wrap{padding:16px 16px 70px}
+  .hero-card{flex-direction:column;padding:28px 24px;gap:16px;text-align:center}
+  .hero-card .eyebrow-txt{text-align:center}
+  .hero-logo{width:100px;height:100px}
+  .themes{grid-template-columns:1fr}
+}
+@media(max-width:600px){
+  .hero-card{padding:24px 16px;border-radius:20px;margin:16px 0 20px}
+  .panel{padding:16px;border-radius:14px}
+  .bar{padding:10px 16px}
+  .brand{font-size:19px}
+  main{padding-left:16px;padding-right:16px}
+}
+@media(max-width:350px){.formgrid{grid-template-columns:1fr}.modes{grid-template-columns:1fr}}
+</style>
+<script type="module" src="/home.js"></script>
 </head>
 <body>
-<header><a href="/" class="brand">트래블플랜</a><div class="header-controls"><button id="private-logout" type="button" data-text="privateLogout" hidden></button><button id="language" type="button">English</button></div></header>
+
+<header>
+  <div class="bar">
+    <a href="/" class="brand app-brand"><img src="/LOGO.png" width="48" height="48" alt=""><span>DH TRAVEL</span></a>
+    <nav aria-label="주요 메뉴">
+      <button id="btn-home" class="navcurrent">홈</button>
+      <button id="btn-recommend">여행 추천</button>
+      <a href="/planner" id="link-planner">여행 일정</a>
+      <button id="btn-favorites">찜한 장소</button>
+      <button id="btn-mytrips">저장된 여행</button>
+    </nav>
+    <div class="hright">
+      <button id="lang-btn">EN</button>
+      <a href="/admin" id="admin-link" hidden>관리자 화면</a>
+      <button id="logout-btn" style="display:none">로그아웃</button>
+    </div>
+  </div>
+</header>
+
+<!-- ══ HOME SECTION ══ -->
+<section id="sec-home">
 <main>
-  <section class="intro"><h1 data-text="title"></h1><p data-text="intro"></p></section>
-  <p id="status" role="status" aria-live="polite"></p>
-  <details id="account-panel" hidden>
-    <summary data-text="myTrips"></summary>
-    <p id="account-email"></p>
-    <div id="my-trips"></div>
-    <a id="account-logout" href="/cdn-cgi/access/logout" data-text="accountLogout"></a>
-  </details>
-  <div class="layout">
-    <section class="panel" id="editor">
-      <h2 data-text="editor"></h2>
-      <form id="trip">
-        <label><span data-text="destination"></span><input name="destination" required maxlength="240"></label>
-        <button id="search-destination" type="button" data-text="searchDestination"></button>
-        <p id="destination-status" role="status" hidden></p>
-        <ul id="destination-results" hidden></ul>
-        <div class="dates">
-          <label><span data-text="start"></span><input name="start" type="date" required></label>
-          <label><span data-text="end"></span><input name="end" type="date" required></label>
+
+  <!-- Hero card with DH TRAVEL logo on right -->
+  <div class="hero-card">
+    <div class="hero-left">
+      <div class="eyebrow-txt" id="eyebrow">DH TRAVEL</div>
+      <h1 id="hero-title">어디로 떠나고 싶으세요?</h1>
+      <p id="hero-sub">맛집부터 날씨, 이동 경로까지 나에게 맞는 여행을.</p>
+    </div>
+    <div class="hero-logo">
+      <img src="/LOGO.png" alt="DH TRAVEL 로고">
+    </div>
+  </div>
+
+  <!-- AI story textarea -->
+  <div class="ask-panel">
+    <label for="home-story">
+      <span class="ask-label">✦ AI에게 여행 이야기하기</span>
+    </label>
+    <textarea id="home-story" maxlength="1200" rows="3"
+      placeholder="원하는 여행을 자유롭게 말해주세요. 예: 가족과 제주에서 3박4일, 맛집 위주로 쉬고 싶어요."></textarea>
+    <button class="primary wide" id="home-story-btn">AI 여행 시작 →</button>
+  </div>
+
+  <!-- 5 entry mode cards -->
+  <h3 class="sectiontitle">여행 시작 방식</h3>
+  <div class="modes">
+    <button class="mode-btn active" data-mode="0">
+      <span class="mode-symbol">✦</span>
+      <span class="mode-title">AI 자동 여행 추천</span>
+      <span class="mode-sub">어디로 갈지 AI에게 맡기기</span>
+    </button>
+    <button class="mode-btn" data-mode="1">
+      <span class="mode-symbol">☷</span>
+      <span class="mode-title">조건 선택 맞춤 추천</span>
+      <span class="mode-sub">취향과 교통수단을 선택하기</span>
+    </button>
+    <button class="mode-btn" data-mode="2">
+      <span class="mode-symbol">⌖</span>
+      <span class="mode-title">목적지 직접 입력</span>
+      <span class="mode-sub">가고 싶은 여행지가 정해졌다면</span>
+    </button>
+    <button class="mode-btn" data-mode="3">
+      <span class="mode-symbol">✎</span>
+      <span class="mode-title">AI에게 여행 이야기하기</span>
+      <span class="mode-sub">문장을 분석해 여행 조건을 채우기</span>
+    </button>
+    <button class="mode-btn" data-mode="4">
+      <span class="mode-symbol">△</span>
+      <span class="mode-title">백패킹·캠핑</span>
+      <span class="mode-sub">야영장, 섬, 편의시설과 이동 방식</span>
+    </button>
+  </div>
+
+  <!-- Travel themes -->
+  <h3 class="sectiontitle">여행 테마</h3>
+  <div class="themes">
+    <button class="theme-card theme-backpack" data-theme="backpack">
+      <span class="theme-icon">△</span>
+      <span class="theme-title">섬 백패킹</span>
+      <span class="theme-sub">야영장, 섬, 편의시설과 이동 방식</span>
+    </button>
+    <button class="theme-card theme-food" data-theme="food">
+      <span class="theme-icon">✦</span>
+      <span class="theme-title">맛집 여행</span>
+      <span class="theme-sub">지역 대표 맛집 중심 일정</span>
+    </button>
+    <button class="theme-card theme-healing" data-theme="healing">
+      <span class="theme-icon">◎</span>
+      <span class="theme-title">힐링 여행</span>
+      <span class="theme-sub">자연·온천·쉬어가는 여행</span>
+    </button>
+  </div>
+
+  <!-- Saved trips preview -->
+  <div class="savedbox" id="saved-preview" style="display:none">
+    <b id="saved-title">저장된 여행 일정</b>
+    <div id="saved-preview-list"></div>
+    <button id="saved-view-all">전체 보기</button>
+  </div>
+
+  <!-- Login hint -->
+  <div class="subtle" id="login-hint">
+    <b id="hint-title">지금 무료로 시작하세요</b>
+    <p class="muted" id="hint-sub">회원가입 없이 여행 계획을 만들고 링크로 공유할 수 있습니다.</p>
+  </div>
+
+</main>
+</section>
+
+<!-- ══ FORM SECTION ══ -->
+<section id="sec-form" style="display:none">
+<main>
+  <div class="form-back-row">
+    <button id="form-back-btn">← 처음으로</button>
+  </div>
+
+  <div class="homegrid">
+    <section class="panel">
+      <!-- AI 자동 추천: 여행 유형 선택 -->
+      <div id="auto-type-select" style="display:none">
+        <h2 id="auto-type-title">어떤 여행을 원하시나요?</h2>
+        <div class="auto-type-cards">
+          <button class="auto-type-card" data-type="domestic">
+            <span class="auto-type-icon">🏔</span>
+            <span class="auto-type-name" id="auto-type-name-domestic">국내여행</span>
+            <span class="auto-type-sub" id="auto-type-sub-domestic">국내 실제 여행지 AI 추천</span>
+          </button>
+          <button class="auto-type-card" data-type="overseas">
+            <span class="auto-type-icon">✈️</span>
+            <span class="auto-type-name" id="auto-type-name-overseas">해외여행</span>
+            <span class="auto-type-sub" id="auto-type-sub-overseas">항공·교통·환율 포함 해외 추천</span>
+          </button>
+          <button class="auto-type-card" data-type="camping">
+            <span class="auto-type-icon">⛺</span>
+            <span class="auto-type-name" id="auto-type-name-camping">캠핑 추천</span>
+            <span class="auto-type-sub" id="auto-type-sub-camping">오토캠핑·백패킹 AI 추천</span>
+          </button>
         </div>
-        <details id="trip-details">
-          <summary data-text="tripDetailsTitle"></summary>
-          <div class="suggest-fields">
-            <label><span data-text="tripOrigin"></span><input id="trip-origin" maxlength="100"></label>
-            <label><span data-text="tripAccommodation"></span>
-              <select id="trip-accommodation">
-                <option value="" data-text="tripAccomAny"></option>
-                <option value="hotel" data-text="tripAccomHotel"></option>
-                <option value="hostel" data-text="tripAccomHostel"></option>
-                <option value="airbnb" data-text="tripAccomAirbnb"></option>
-                <option value="resort" data-text="tripAccomResort"></option>
-                <option value="camping" data-text="tripAccomCamping"></option>
-                <option value="pension" data-text="tripAccomPension"></option>
-                <option value="guesthouse" data-text="tripAccomGuesthouse"></option>
-              </select>
-            </label>
-            <div class="dates">
-              <label><span data-text="tripDepartureTime"></span><input id="trip-departure-time" type="time"></label>
-              <label><span data-text="tripReturnTime"></span><input id="trip-return-time" type="time"></label>
-            </div>
-            <label><span data-text="tripMaxTravel"></span><input id="trip-max-travel" type="number" min="0.5" max="24" step="0.5"></label>
-            <label><span data-text="tripMustVisit"></span><textarea id="trip-must-visit" maxlength="1200"></textarea></label>
-            <label><span data-text="tripExclude"></span><textarea id="trip-exclude" maxlength="1200"></textarea></label>
-          </div>
-        </details>
-        <details id="trip-style">
-          <summary data-text="tripStyleTitle"></summary>
-          <div class="suggest-fields">
-            <fieldset id="style-styles-fs" class="style-group">
-              <legend data-text="styleCategoryLabel"></legend>
-              <div class="style-chips" id="style-styles-chips"></div>
-            </fieldset>
-            <fieldset id="style-types-fs" class="style-group">
-              <legend data-text="styleTypeLabel"></legend>
-              <div class="style-chips" id="style-types-chips"></div>
-            </fieldset>
-            <fieldset id="style-transport-fs" class="style-group">
-              <legend data-text="styleTransportLabel"></legend>
-              <div class="style-chips" id="style-transport-chips"></div>
-            </fieldset>
-            <fieldset id="style-prefs-fs" class="style-group">
-              <legend data-text="stylePrefLabel"></legend>
-              <div class="style-chips" id="style-prefs-chips"></div>
-            </fieldset>
-          </div>
-        </details>
-        <details id="recommendation">
-          <summary data-text="recommendTitle"></summary>
-          <div class="suggest-fields">
-            <label><span data-text="recommendMode"></span><select id="recommend-mode"><option value="auto" data-text="recommendAuto"></option><option value="custom" data-text="recommendCustom"></option></select></label>
-            <label><span data-text="recommendScope"></span><select id="recommend-scope"><option value="global" data-text="recommendGlobal"></option><option value="korea" data-text="recommendKorea"></option><option value="overseas" data-text="recommendOverseas"></option></select></label>
-            <label><span data-text="recommendOrigin"></span><input id="recommend-origin" maxlength="100"></label>
-            <label id="recommend-preference-label" hidden><span data-text="recommendPreference"></span><textarea id="recommend-preference" maxlength="1200"></textarea></label>
-            <div class="actions"><button id="recommend-submit" data-text="recommendSubmit" type="button"></button><button id="recommend-next" data-text="recommendNext" type="button" hidden></button><button id="recommend-cancel" data-text="recommendCancel" type="button" hidden></button></div>
-            <div id="recommend-status" aria-live="polite"></div><div id="recommend-results"></div>
-          </div>
-        </details>
-        <details id="day-draft">
-          <summary data-text="draftTitle"></summary>
-          <div class="suggest-fields">
-            <label><span data-text="draftDate"></span><input id="draft-date" type="date"></label>
-            <div class="dates">
-              <label><span data-text="draftFirst"></span><input id="draft-first" type="time"></label>
-              <label><span data-text="draftLast"></span><input id="draft-last" type="time"></label>
-            </div>
-            <label><span data-text="draftMode"></span><select id="draft-mode"><option value="" data-text="draftChooseMode"></option><option value="WALK" data-text="walk"></option><option value="DRIVE" data-text="drive"></option><option value="BICYCLE" data-text="cycle"></option><option value="TRANSIT" data-text="transit"></option></select></label>
-            <label><span data-text="draftMaximum"></span><input id="draft-maximum" type="number" min="1" max="5"></label>
-            <label><span data-text="draftPreferences"></span><textarea id="draft-preferences" maxlength="1200"></textarea></label>
-            <div class="actions">
-              <button id="draft-generate" type="button" data-text="draftGenerate"></button><button id="draft-cancel" type="button" data-text="recommendCancel" hidden></button>
-              <button id="draft-apply" type="button" data-text="draftApply" hidden></button>
-            </div>
-            <div id="draft-status" aria-live="polite"></div><div id="draft-preview"></div>
-          </div>
-        </details>
-        <details id="multi-day">
-          <summary data-text="multiTitle"></summary>
-          <div id="multi-controls" class="suggest-fields">
-            <div id="multi-dates" class="multi-dates" aria-label="Travel dates"></div>
-            <div id="multi-slot-table"></div>
-            <div class="actions">
-              <button id="multi-select-all" type="button" data-text="multiSelectAll"></button>
-              <button id="multi-deselect-all" type="button" data-text="multiDeselectAll"></button>
-              <button id="multi-prev" type="button" data-text="multiPrev"></button><button id="multi-next" type="button" data-text="multiNext"></button>
-            </div>
-            <div id="multi-day-editor"></div>
-            <div class="actions">
-              <button id="multi-generate" type="button" data-text="multiGenerate"></button>
-              <button id="multi-cancel" type="button" data-text="recommendCancel" hidden></button>
-              <button id="multi-apply" type="button" data-text="multiApply" hidden></button>
-            </div>
-            <div id="multi-status" aria-live="polite"></div>
-            <div id="multi-results"></div>
-          </div>
-        </details>
-        <details id="budget-settings">
-          <summary data-text="budgetSetup"></summary>
-          <div class="suggest-fields">
-            <label><span data-text="budgetCurrency"></span><input id="budget-currency" type="text" maxlength="3" pattern="[A-Za-z]{3}" placeholder="KRW"></label>
-            <label><span data-text="budgetPeople"></span><input id="budget-people" type="number" min="1" max="999"></label>
-            <label><span data-text="budgetCeiling"></span><input id="budget-ceiling" type="text" inputmode="decimal" maxlength="13"></label>
-          </div>
-        </details>
-        <div id="entries"></div>
-        <div class="actions"><button id="add" type="button" data-text="add"></button><button class="primary" data-text="save"></button></div>
-      </form>
-    </section>
-    <section class="panel" id="schedule">
-      <div class="heading"><h2 data-text="schedule"></h2><button id="print" data-text="print" hidden></button></div>
-      <button id="copy-shared-trip" type="button" data-text="importShared" hidden></button>
-      <div id="timeline"></div>
-      <section id="weather-history" class="print-omit" hidden>
-        <h3 data-text="swapHistory"></h3>
-        <ol id="weather-history-list"></ol>
-        <button id="weather-restore" type="button" data-text="restoreSwap" hidden></button>
-      </section>
-      <section id="budget-summary" hidden>
-        <h3 data-text="budgetTitle"></h3>
-        <div id="budget-totals"></div>
-        <form id="budget-conversion" class="print-omit">
-          <label><span data-text="convertCurrency"></span><input id="convert-currency" type="text" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="USD"></label>
-          <button data-text="convertBudget"></button>
-        </form>
-        <div id="budget-rate-info" aria-live="polite"></div>
-      </section>
-      <section id="offline-controls" hidden>
-        <div class="actions">
-          <button id="keep-offline" type="button" data-text="keepOffline"></button>
-          <button id="remove-offline" type="button" data-text="removeOffline" hidden></button>
-        </div>
-        <p id="offline-info" role="status" hidden></p>
-      </section>
-      <section id="weather" hidden>
-        <h3 data-text="weather"></h3>
-        <p id="weather-location"></p>
-        <button id="load-weather" type="button" data-text="loadWeather"></button>
-        <p id="weather-status" role="status" hidden></p>
-        <div id="weather-content"></div>
-        <div id="weather-watch" hidden>
-          <h4 data-text="weatherWatch"></h4>
-          <form id="weather-watch-form" hidden>
-            <label><span data-text="watchInterval"></span><select id="watch-interval">
-              <option value="" data-text="watchOff"></option><option value="3" data-text="watch3"></option>
-              <option value="6" data-text="watch6"></option><option value="12" data-text="watch12"></option><option value="24" data-text="watch24"></option>
-            </select></label>
-            <button data-text="watchSave"></button>
-          </form>
-          <div id="weather-watch-status" aria-live="polite"></div>
-        </div>
-      </section>
-      <div id="sharing" hidden>
-        <h3 data-text="sharing"></h3>
-        <form id="share">
-          <label><span data-text="access"></span><select name="mode"><option value="view" data-text="view"></option><option value="edit" data-text="edit"></option><option value="snapshot" data-text="snapshot"></option></select></label>
-          <label><span data-text="hours"></span><input name="hours" type="number" min="1" max="720" value="24" required></label>
-          <button data-text="makeLink"></button>
-        </form>
-        <div id="links"></div>
-        <div id="managed-shares"></div>
       </div>
+
+      <!-- 캠핑 유형 선택 (오토캠핑 / 백패킹) -->
+      <div id="camp-type-select" style="display:none">
+        <h2 id="camp-type-title">캠핑 유형을 선택하세요</h2>
+        <div class="auto-type-cards">
+          <button class="camp-type-card" data-camp="autocamp">
+            <span class="auto-type-icon">🚗</span>
+            <span class="auto-type-name" id="camp-type-name-autocamp">오토캠핑</span>
+            <span class="auto-type-sub" id="camp-type-sub-autocamp">차량 접근 · 편의시설 추천</span>
+          </button>
+          <button class="camp-type-card" data-camp="backpacking">
+            <span class="auto-type-icon">🎒</span>
+            <span class="auto-type-name" id="camp-type-name-backpacking">백패킹</span>
+            <span class="auto-type-sub" id="camp-type-sub-backpacking">야영지·섬·뚜벅이 경로</span>
+          </button>
+        </div>
+      </div>
+
+      <h2 id="form-title">여행 기본 정보</h2>
+      <div id="wizard-heading" hidden>
+        <p id="wizard-label" role="status"></p>
+        <progress id="wizard-progress" max="3" value="1" aria-labelledby="wizard-label"></progress>
+      </div>
+
+      <!-- Mode 2: Destination input -->
+      <div id="dest-row" style="display:none">
+        <div id="dest-wrap">
+          <label><span id="dest-label">여행지</span>
+            <input id="dest-input" type="text" maxlength="240" placeholder="여행지 이름을 입력하세요" autocomplete="off">
+          </label>
+          <div id="dest-results" style="display:none"></div>
+        </div>
+      </div>
+
+      <!-- Dates (all modes) -->
+      <div class="formgrid" id="date-row">
+        <label><span id="start-label">출발일</span><input type="date" id="date-start"></label>
+        <label><span id="end-label">종료일</span><input type="date" id="date-end"></label>
+      </div>
+
+      <!-- Mode 1: Origin -->
+      <div id="origin-row" style="display:none;margin-bottom:12px">
+        <label><span id="origin-label">출발 지역 (선택)</span>
+          <input id="origin-input" type="text" maxlength="100" placeholder="서울">
+        </label>
+      </div>
+
+      <!-- Scope selector -->
+      <div id="scope-row" style="margin-bottom:12px">
+        <h3 id="scope-label">여행 범위</h3>
+        <div class="scope-btns">
+          <label class="scope-opt" data-scope="global"><input type="radio" name="trip-scope" value="global" class="scope-rb" checked><span>전체</span></label>
+          <label class="scope-opt" data-scope="korea"><input type="radio" name="trip-scope" value="korea" class="scope-rb"><span>국내</span></label>
+          <label class="scope-opt" data-scope="overseas"><input type="radio" name="trip-scope" value="overseas" class="scope-rb"><span>해외</span></label>
+        </div>
+      </div>
+
+      <!-- People count (AI 자동 추천 simplified form) -->
+      <div id="people-row" style="display:none;margin-bottom:12px">
+        <label><span id="people-label">인원</span>
+          <input type="number" id="people-count" min="1" max="20" value="2" style="width:100px">
+        </label>
+        <label id="travel-pattern-option" hidden><input id="use-travel-pattern" type="checkbox"><span id="travel-pattern-label">저장한 일정 취향 반영</span></label>
+      </div>
+
+      <!-- Style chips -->
+      <div id="style-row">
+        <h3 id="style-label">여행 스타일</h3>
+        <div id="style-chips"></div>
+        <details>
+          <summary id="recommend-food-title">음식 종류</summary>
+        <div id="recommend-food-choices" class="food-chip-list"></div>
+        </details>
+      </div>
+
+      <details id="backpack-row">
+        <summary id="backpack-title">백패킹 여행 추천</summary>
+        <label class="check-option"><input id="backpack-enabled" type="checkbox"><span id="backpack-enabled-label">백패킹 조건 적용</span></label>
+        <div id="backpack-options" hidden>
+          <div class="formgrid">
+            <label><span id="backpack-focus-label">여행지 유형</span><select id="backpack-focus">
+              <option value="any">전체</option><option value="camp_site">캠핑장 위주</option><option value="island">섬 위주</option>
+            </select></label>
+            <label><span id="backpack-transport-label">이동 방식</span><select id="backpack-transport">
+              <option value="any">모두 표시</option><option value="transit">대중교통·도보</option><option value="driving">자차</option>
+            </select></label>
+          </div>
+          <label class="check-option"><input id="backpack-toilet" type="checkbox"><span id="backpack-toilet-label">화장실이 등록된 캠핑장만</span></label>
+        </div>
+      </details>
+
+      <!-- 오토캠핑 조건 -->
+      <details id="camping-row" hidden>
+        <summary id="camping-row-title">오토캠핑 조건</summary>
+        <div class="suggest-fields">
+          <fieldset class="style-group">
+            <legend id="camping-view-title">전망</legend>
+            <div class="style-chips" id="camping-view-chips">
+              <label class="chip"><input type="checkbox" value="sea_view"><span>바다뷰</span></label>
+              <label class="chip"><input type="checkbox" value="mountain_view"><span>마운틴뷰</span></label>
+              <label class="chip"><input type="checkbox" value="forest"><span>숲속</span></label>
+              <label class="chip"><input type="checkbox" value="valley"><span>계곡</span></label>
+              <label class="chip"><input type="checkbox" value="lake_view"><span>호수뷰</span></label>
+              <label class="chip"><input type="checkbox" value="riverside"><span>강변</span></label>
+              <label class="chip"><input type="checkbox" value="island"><span>섬</span></label>
+              <label class="chip"><input type="checkbox" value="sunrise_sunset"><span>일출·일몰</span></label>
+              <label class="chip"><input type="checkbox" value="stargazing"><span>별보기</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="style-group">
+            <legend id="camping-mood-title">분위기</legend>
+            <div class="style-chips" id="camping-mood-chips">
+              <label class="chip"><input type="checkbox" value="quiet"><span>조용한</span></label>
+              <label class="chip"><input type="checkbox" value="family"><span>가족</span></label>
+              <label class="chip"><input type="checkbox" value="no_kids"><span>노키즈</span></label>
+              <label class="chip"><input type="checkbox" value="solo"><span>혼자</span></label>
+              <label class="chip"><input type="checkbox" value="couple"><span>커플</span></label>
+              <label class="chip"><input type="checkbox" value="pet_friendly"><span>반려동물</span></label>
+              <label class="chip"><input type="checkbox" value="healing"><span>힐링</span></label>
+              <label class="chip"><input type="checkbox" value="wide_spacing"><span>넓은간격</span></label>
+              <label class="chip"><input type="checkbox" value="private_site"><span>독립사이트</span></label>
+              <label class="chip"><input type="checkbox" value="hidden_gem"><span>숨은명소</span></label>
+              <label class="chip"><input type="checkbox" value="budget"><span>가성비</span></label>
+              <label class="chip"><input type="checkbox" value="good_facilities"><span>시설좋은</span></label>
+            </div>
+          </fieldset>
+        </div>
+      </details>
+
+      <!-- Natural-language preferences -->
+      <div id="prefs-row" style="display:none;margin-top:12px">
+        <label><span id="prefs-label">원하는 여행을 문장으로 적어 주세요 (선택)</span>
+          <textarea id="prefs-input" maxlength="1200" rows="3"></textarea>
+        </label>
+      </div>
+      <div id="narrative-actions" hidden>
+        <button type="button" id="narrative-analyze">AI로 조건 분석</button>
+        <p id="narrative-status" role="status"></p>
+        <div class="formgrid" id="request-review"></div>
+      </div>
+      <div id="wizard-review" hidden></div>
+      <div id="direct-plan-settings"></div>
+
+      <div class="checkline"><span id="check-label">날씨 · 영업시간 · 이동 경로 자동 확인</span></div>
+      <button class="primary wide" id="generate-btn">AI 여행지 추천받기 →</button>
+      <div class="wizard-actions" id="wizard-actions" hidden>
+        <button type="button" id="wizard-prev">이전</button>
+        <button type="button" id="wizard-skip">건너뛰기</button>
+        <button type="button" class="primary" id="wizard-next">다음</button>
+      </div>
+      <div class="form-status" id="form-status" role="status"></div>
     </section>
+
+    <aside class="panel aside">
+      <h2 id="aside-title">여행 준비, 간편하게</h2>
+      <p id="aside-step1">01　여행 기간 선택</p>
+      <p id="aside-step2">02　원하는 스타일 선택 또는 AI 자동</p>
+      <p id="aside-step3">03　추천 여행지 및 일정 확인</p>
+    </aside>
   </div>
 </main>
-</body>
-</html>
+</section>
+
+<!-- ══ RECOMMEND SECTION ══ -->
+<section id="sec-recommend" style="display:none">
+  <div class="rec-wrap">
+    <div class="rec-back-row">
+      <button id="rec-back-btn">← 조건 수정</button>
+    </div>
+    <div class="rec-title-row">
+      <h1 id="rec-title">추천 여행지</h1>
+    </div>
+    <div class="rec-status" id="rec-status" role="status"></div>
+    <div id="result-plan-settings">
+    <details id="rec-plan-settings" class="panel">
+      <summary id="rec-plan-title">날짜별 일정 생성 조건</summary>
+      <div class="formgrid">
+        <label><span id="rec-plan-first-label">하루 시작</span><input id="rec-plan-first" type="time" value="09:00"></label>
+        <label><span id="rec-plan-last-label">하루 종료</span><input id="rec-plan-last" type="time" value="18:00"></label>
+        <label><span id="rec-plan-mode-label">현지 이동</span><select id="rec-plan-mode">
+          <option value="WALK">도보</option><option value="TRANSIT">대중교통</option><option value="DRIVE">자차</option><option value="BICYCLE">자전거</option>
+        </select></label>
+        <label><span id="rec-plan-count-label">하루 최대 장소</span><input id="rec-plan-count" type="number" min="1" max="8" value="7"></label>
+      </div>
+    </details>
+    </div>
+    <div class="rec-grid" id="rec-grid"></div>
+    <div id="rec-camping-notes"></div>
+    <button type="button" id="rec-more" hidden>다른 여행지 추천</button>
+  </div>
+</section>
+
+<!-- ══ MY TRIPS SECTION ══ -->
+<section id="sec-mytrips" style="display:none">
+  <div class="mytrips-wrap">
+    <h1 id="mytrips-title">내 여행 일정</h1>
+    <div id="mytrips-list"></div>
+    <div class="mytrips-actions">
+      <button class="primary" id="mytrips-new-btn">새 여행 계획</button>
+    </div>
+  </div>
+</section>
+
+<!-- ══ FAVORITES SECTION ══ -->
+<section id="sec-favorites" style="display:none">
+  <div class="mytrips-wrap">
+    <h1 id="favorites-title">찜한 장소</h1>
+    <p id="favorites-status" role="status"></p>
+    <div id="favorites-list"></div>
+    <button type="button" id="favorites-more" hidden>더 보기</button>
+  </div>
+</section>
+
+<!-- Mobile bottom nav -->
+<nav class="bottom" aria-label="모바일 주요 메뉴">
+  <button id="bottom-home" class="navcurrent">⌂<span>홈</span></button>
+  <button id="bottom-recommend">✦<span>추천</span></button>
+  <a href="/planner" id="bottom-planner">▤<span>일정</span></a>
+  <button id="bottom-favorites">♡<span>찜</span></button>
+  <button id="bottom-mytrips">♡<span>저장</span></button>
+</nav>
+
+</body></html>

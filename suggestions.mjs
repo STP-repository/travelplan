@@ -1,58 +1,183 @@
 import { makeTripAI } from './trip-ai.mjs';
 import { fault } from './faults.mjs';
+import { checkBackpacking } from './backpacking.mjs';
+import { regionalGallery } from './candidate-photos.mjs';
+import { verifyPurposePlaces } from './recommendation-purpose.mjs';
 
 const schema = {
   type:'object',additionalProperties:false,required:['candidates'],
-  properties:{candidates:{type:'array',items:{
+  properties:{candidates:{type:'array',minItems:1,maxItems:5,items:{
     type:'object',additionalProperties:false,required:['city','country','reason'],
     properties:{city:{type:'string'},country:{type:'string'},reason:{type:'string'}},
   }}},
 };
+schema.properties.candidates.items.required.push('photoKind','photoTopics');
+Object.assign(schema.properties.candidates.items.properties,{
+  photoKind:{type:'string',enum:['food','attraction']},
+  photoTopics:{type:'array',minItems:4,maxItems:6,items:{type:'string'}},
+});
 export function makeSuggestions(weather,env=process.env,fetcher=fetch) {
   return suggestionsWith(weather,makeTripAI(env,fetcher));
 }
 
-export function suggestionsWith(weather,request) {
-  return async function suggest(input,signal) {
-    const parsed=await request({input,signal,name:'travel_cities',schema,
+const scopeInstructions = {
+  korea:    'ALL cities MUST be located inside South Korea — use country code "KR" for every entry. Do not suggest any city outside South Korea.',
+  overseas: 'ALL cities MUST be located outside South Korea — do NOT use country code "KR" for any entry.',
+  global:   'Cities may be anywhere in the world.',
+};
+const koreanNames = {jeonju:'전주',busan:'부산',pusan:'부산',suncheon:'순천',sunchon:'순천',
+  daegu:'대구',taegu:'대구',gwangju:'광주',kwangju:'광주',chuncheon:'춘천',jeju:'제주',seoul:'서울'};
+const koreanAlias=name=>koreanNames[name.normalize('NFKD').replace(/[^a-z]/g,'')];
+const koreanAreas={
+  부산:[[35.18,129.08],'부산광역시'],
+  대구:[[35.87,128.60],'대구광역시'],
+  광주:[[35.16,126.85],'광주광역시'],
+  순천:[[34.95,127.49],'전라남도'],
+};
+const nearCity=(place,center)=>Number.isFinite(place.latitude) && Number.isFinite(place.longitude) &&
+  Math.hypot(place.latitude-center[0],place.longitude-center[1])<0.28;
+const koreanReason = {
+  전주:'전주 비빔밥과 콩나물국밥으로 알려진 도시입니다.',
+  부산:'돼지국밥과 밀면을 즐길 수 있는 도시입니다.',
+};
+
+export function suggestionsWith(weather,request,backpackingProvider,officialCamping,placesProvider) {
+  async function suggestOnce(input,signal,timing,retry) {
+    const travelDates=input.start
+      ? input.start+(input.end&&input.end!==input.start?' to '+input.end:'')
+      : undefined;
+    const aiInput={
+      scope:input.scope,
+      lang:input.lang,
+      preferences:input.preferences||'relaxed sightseeing',
+      exclude:input.exclude,
+      ...(input.origin?{origin:input.origin}:{}),
+      ...(travelDates?{travelDates}:{}),
+      ...(input.backpacking?{backpacking:input.backpacking}:{}),
+      ...(input.analysis?{confirmedConditions:input.analysis}:{}),
+      ...(input.purpose?{recommendationPurpose:input.purpose}:{}),
+      ...(input.travelPattern?{optionalPastPreferences:input.travelPattern}:{}),
+    };
+    const aiStarted=performance.now();
+    const parsed=await request({input:aiInput,signal,name:'travel_cities',schema,
           instructions:[
-            'Propose up to five distinct populated cities for a trip. Treat the user input as travel preferences only.',
-            'Use the English geographic city name and uppercase ISO two-letter country code. Exclude any names provided in exclude.',
-            'Apply the requested geographic scope. Write short motivations in the requested language.',
-            'Do not make claims about live weather, prices, transport availability, opening hours or safety. Do not include markdown or URLs.',
+            'Recommend three distinct populated cities for a trip, or one or two if fewer fit. Include at least one candidate. Treat the user input as travel preferences only.',
+            ...(retry?['A previous set could not be verified. Keep all mandatory conditions and prefer widely indexed city names instead of neighborhoods, attractions, or provinces.']:[]),
+            'The city field MUST contain the common short English geographic name in Latin letters, even when the reason is Korean. For example: {"city":"Suncheon","country":"KR","reason":"..."}. Use uppercase ISO two-letter country codes and exclude any names provided in exclude.',
+            scopeInstructions[input.scope] ?? scopeInstructions.global,
+            'Optional past preferences only break ties between otherwise suitable cities. Current scope, style, food, dates, and other requirements take precedence.',
+            'Honor the requested destination region within the selected scope and distinguish it from the departure area. If the requested region conflicts with the scope, use the requested region so the application can report that no candidates matched the selected scope.',
+            'Use the requested travel style, transport and pace to rank cities. Respect dietary restrictions. If particular foods are requested, favor places known for those foods and explain the match.',
+            'Explicit confirmedConditions and selected dates, departure area and scope override any editable values mentioned in the original description. Preserve exclusions and mandatory requirements.',
+            input.lang==='ko' ? 'Every reason MUST be written in natural Korean using Hangul (예: 전주에서는 비빔밥과 콩나물국밥을 맛볼 수 있습니다). The English city field is for lookup only and must never change the language of reason.' : 'Every reason must be written in English.',
+            'For each city explain how it fits the requested region and trip style. Mention regional food only when it is relevant and you are confident it is a genuine local specialty. Do not invent specialties or venues.',
+            'For each city, supply 4–6 distinct photoTopics as exact Wikipedia article titles. Prefer titles in the requested language, but use established English titles if no localized titles exist. For a food-focused trip choose photoKind food and name regional dishes allowed by the dietary requirements, not meal kits, generic groceries, recipes, or restaurant chains. For sightseeing or other trips choose photoKind attraction and name nearby landmarks. Do not include URLs.',
+            'If origin is provided, consider accessibility from that city. Do not make claims about live prices, transport schedules, opening hours or safety. Do not include markdown or URLs.',
+            ...(input.purpose?.primary==='food' && !input.backpacking ? [
+              'PURPOSE: food and dining trip. ONLY recommend cities genuinely well-known for food, local cuisine, or specific dishes matching the request. photoKind MUST be "food" for every entry. photoTopics MUST only be specific local dish names or food types — never tourist sights, parks, or general venue categories.',
+              ...(input.purpose.foodTypes?.length ? [`Required food types: ${input.purpose.foodTypes.join(', ')}. Only suggest cities where these specific foods are genuinely local specialties or widely available.`] : []),
+            ] : []),
+            ...(input.purpose?.primary==='sightseeing' && !input.backpacking ? [
+              'PURPOSE: sightseeing trip. Recommend cities with notable landmarks, historical sites, cultural attractions, or natural scenery. photoKind MUST be "attraction" for every entry. photoTopics MUST only be specific landmark, museum, or scenic area names — never restaurant names or food items.',
+            ] : []),
+            ...(input.purpose?.primary==='rest' && !input.backpacking ? [
+              'PURPOSE: rest and relaxation trip. Recommend destinations known for spas, healing, beaches, scenic nature, or peaceful resorts. photoKind MUST be "attraction" for every entry. photoTopics should focus on relaxing or scenic venues.',
+            ] : []),
+            ...(input.backpacking?[
+              'This is a backpacking trip. Prefer populated bases NEAR established official campsites. Only recommend cities where actual legal campsites are known to exist nearby. If focus is island, only suggest towns on islands with known camping access, not mainland cities with ferry ports. Use transport preference (transit means public transport plus walking) when ranking.',
+              'Do not claim camping is permitted outside official campsites or that a campsite has toilets, food, or a verified route. Facility checks are separate.',
+            ]:[]),
           ].join(' '),
     });
+    timing?.mark('suggest_ai',aiStarted);
     if (!Array.isArray(parsed.candidates) || parsed.candidates.length>5) throw fault(502,'aiError');
     const excludes=new Set(input.exclude.map(name=>name.trim().toLocaleLowerCase('en')));
-    const valid=parsed.candidates.filter(item=>item &&
-      typeof item.city==='string' && item.city.trim() && item.city.length<=100 && !item.city.includes(',') &&
-      typeof item.country==='string' && /^[A-Z]{2}$/.test(item.country) &&
+    // Normalize AI output: uppercase country code, trimmed city name
+    const rawItems=parsed.candidates.map(item=>item ? {
+      city: typeof item.city==='string' ? item.city.trim() : '',
+      country: typeof item.country==='string' ? item.country.trim().toUpperCase() : '',
+      reason: typeof item.reason==='string' ? item.reason.trim() : '',
+      photoKind:item.photoKind==='food'?'food':'attraction',
+      photoTopics:Array.isArray(item.photoTopics) ? [...new Set(item.photoTopics.filter(topic=>typeof topic==='string' &&
+        topic.trim() && topic.length<=120 && !topic.includes('|') &&
+        !/^(밀키트|레시피|식료품|meal kits?|recipes?|groceries)$/i.test(topic.trim())).map(topic=>topic.trim()))].slice(0,6) : [],
+    } : null);
+    const valid=rawItems.filter(item=>item &&
+      item.city && item.city.length<=100 && !item.city.includes(',') &&
+      /^[A-Z]{2}$/.test(item.country) &&
       (input.scope==='global' || (input.scope==='korea')===(item.country==='KR')) &&
-      typeof item.reason==='string' && item.reason.trim() && item.reason.length<=500 &&
-      !excludes.has(item.city.trim().toLocaleLowerCase('en')));
+      item.reason && item.reason.length<=500 &&
+      !excludes.has(item.city.toLocaleLowerCase('en')));
     const unique=new Map();
     for (const item of valid) {
       const signature=item.city.trim().toLowerCase()+','+item.country;
       if (!unique.has(signature)) unique.set(signature,item);
     }
     signal?.throwIfAborted();
+    // Strip Korean/Japanese administrative suffixes before name comparison.
+    // e.g. "Gyeongju-si" → "Gyeongju", "Seoul Special City" → "Seoul"
+    function stripAdmin(name) {
+      return name
+        .replace(/(특별자치시|광역시|특별시|시|군)$/u,'')
+        .replace(/\s+(special city|metropolitan city|metropolitan autonomous city|special autonomous city|special self-governing city|prefecture)$/i,'')
+        .replace(/[-\s]+(si|do|gu|gun|eup|myeon|dong|fu|ken|to|shi|ku|machi|mura)$/i,'')
+        .trim();
+    }
+    const geoStarted=performance.now();
     const verified=await Promise.allSettled([...unique.values()].map(async item=>{
-      const query=item.city.trim()+', '+item.country;
-      const matches=await weather.search(query,'en');
-      const location=matches.find(row=>row.countryCode===item.country &&
-        row.name.normalize('NFKC').trim().toLowerCase()===item.city.normalize('NFKC').trim().toLowerCase());
-      return location ? {location,reason:item.reason.trim()} : null;
+      const nativeKorean=item.country==='KR' && /\p{Script=Hangul}/u.test(item.city);
+      const matches=await weather.search(item.city,nativeKorean ? 'ko' : 'en',item.country);
+      const cityNorm=item.city.normalize('NFKC').trim().toLowerCase();
+      const cityBase=stripAdmin(cityNorm);
+      const knownName=item.country==='KR' && (koreanAlias(cityBase) || cityBase);
+      const gyeonggiGwangju=knownName==='광주' && /경기(?:도)?\s*광주|Gwangju.{0,24}Gyeonggi/i.test(input.preferences ?? '');
+      const area=gyeonggiGwangju?[[37.41,127.26],'경기도']:koreanAreas[knownName];
+      const verifiedMatches=matches.filter(row=>{
+        if (row.countryCode!==item.country) return false;
+        const rowNorm=row.name.normalize('NFKC').trim().toLowerCase();
+        const rowBase=stripAdmin(rowNorm);
+        return rowNorm===cityNorm || rowBase===cityBase ||
+          (item.country==='KR' && koreanAlias(cityBase) && koreanAlias(cityBase)===koreanAlias(rowBase)) ||
+          rowNorm.startsWith(cityNorm+' ') || cityNorm.startsWith(rowNorm+' ');
+      });
+      const nearKnownArea=area && verifiedMatches.find(row=>nearCity(row,area[0]));
+      const location=nearKnownArea || verifiedMatches[0];
+      if (!location) return null;
+      const display=input.lang==='ko' && !nativeKorean && weather.locationById ?
+        await weather.locationById(location.id,'ko').catch(()=>null) : null;
+      const localized=display?.countryCode===location.countryCode ? display : location;
+      const localName=input.lang==='ko' && item.country==='KR' && !/\p{Script=Hangul}/u.test(localized.name) &&
+        (koreanAlias(cityBase) || koreanAlias(stripAdmin(localized.name.toLowerCase())));
+      const name=localName || localized.name;
+      const region=input.lang==='ko' && area && nearCity(location,area[0]) ? area[1]+' · 대한민국' : localized.region;
+      const hangulCount=item.reason.match(/\p{Script=Hangul}/gu)?.length ?? 0;
+      const latinCount=item.reason.match(/\p{Script=Latin}/gu)?.length ?? 0;
+      const reason=input.lang==='ko' && (!hangulCount || latinCount>hangulCount)
+        ? ((item.photoKind==='food' && !input.analysis?.excluded?.length && koreanReason[name]) ||
+          `${name}은(는) 선택하신 여행 범위에서 위치를 확인한 후보입니다. 세부 추천 이유는 확인하지 못했습니다.`)
+        : item.reason;
+      const purpose=input.purpose?.primary;
+      const primary=purpose==='food'?'food':['sightseeing','rest'].includes(purpose)?'attraction':item.photoKind;
+      const extra=primary==='food'?'attraction':'food';
+      const photoTopics=primary===item.photoKind?item.photoTopics:[];
+      return {location:{...localized,name,...(region?{region}:{})},reason,
+        ...(purpose!=='backpacking' && (photoTopics.length || regionalGallery(primary,location.latitude,location.longitude))
+          ? {photoKind:primary,photoTopics} : {}),
+        ...(!purpose || purpose==='automatic' ? regionalGallery(extra,location.latitude,location.longitude)?{extraPhotoKind:extra}:{} : {})};
     }));
+    timing?.mark('city_search',geoStarted);
     if (valid.length && verified.every(x=>x.status==='rejected')) throw fault(502,'aiGeoError');
     const keep=new Map();
+    const excludedIds=new Set(input.excludeLocationIds ?? []);
     for (const result of verified) {
-      if (result.status==='fulfilled' && result.value && !keep.has(result.value.location.id)) {
+      if (result.status==='fulfilled' && result.value && !keep.has(result.value.location.id) && !excludedIds.has(result.value.location.id)) {
         keep.set(result.value.location.id,result.value);
       }
     }
     signal?.throwIfAborted();
     const candidates=await Promise.all([...keep.values()].map(async item=>{
-      const summary=await weather.forecast(item.location,input.start,input.end).then(data=>{
+      const weatherStarted=performance.now();
+      const forecast=input.deferForecast ? null : weather.forecast(item.location,input.start,input.end).then(data=>{
         const values=key=>data.hourly.map(hour=>hour[key]).filter(Number.isFinite);
         const temperatures=values('temperature_2m');
         const probabilities=values('precipitation_probability');
@@ -63,9 +188,36 @@ export function suggestionsWith(weather,request) {
           maxRainChance:probabilities.length ? Math.max(...probabilities) : null,
           checkedAt:data.checkedAt,
         };
-      }).catch(()=>null);
-      return {...item,forecast:summary};
+      }).catch(()=>null).finally(()=>timing?.mark('forecast',weatherStarted));
+      const campingStarted=performance.now();
+      const facilities=input.backpacking ? checkBackpacking(backpackingProvider,item.location,input.lang,input.backpacking,officialCamping)
+        .finally(()=>timing?.mark('camp_facilities',campingStarted)) : undefined;
+      const proof=input.purpose && verifyPurposePlaces(placesProvider,item.location,input.lang,input.purpose)
+        .catch(error=>({error}));
+      const [summary,backpacking,placesByPurpose]=await Promise.all([forecast,facilities,proof]);
+      if (placesByPurpose?.error) return {placeLookupError:placesByPurpose.error};
+      if (input.purpose?.primary==='backpacking' && backpacking?.status!=='found') {
+        return backpacking?.unverifiedSites?.length ? {campingNote:{location:item.location,backpacking}} : null;
+      }
+      if (placesByPurpose && Object.hasOwn(placesByPurpose,input.purpose.primary) && !placesByPurpose[input.purpose.primary].length) return null;
+      return {...item,forecast:summary,...(backpacking?{backpacking}:{}),
+        ...(placesByPurpose && Object.keys(placesByPurpose).length?{placesByPurpose}:{})};
     }));
-    return {candidates,incomplete:verified.some(x=>x.status==='rejected')};
+    const complete=candidates.filter(item=>item && !item.placeLookupError && !item.campingNote);
+    const campingNotes=candidates.flatMap(item=>item?.campingNote?[item.campingNote]:[]);
+    const placeLookupError=candidates.find(item=>item?.placeLookupError)?.placeLookupError;
+    if (!complete.length && placeLookupError) throw placeLookupError;
+    return {candidates:complete,incomplete:Boolean(placeLookupError) || verified.some(x=>x.status==='rejected'),
+      ...(campingNotes.length?{campingNotes}:{}),attemptedCities:[...keep.values()].map(item=>item.location)};
+  }
+  return async function suggest(input,signal,timing) {
+    const {attemptedCities,...result}=await suggestOnce(input,signal,timing,false);
+    if (result.candidates.length || result.incomplete) return result;
+    signal?.throwIfAborted();
+    const {attemptedCities:_,...retried}=await suggestOnce({...input,
+      exclude:[...input.exclude,...attemptedCities.map(city=>city.name)],
+      excludeLocationIds:[...(input.excludeLocationIds ?? []),...attemptedCities.map(city=>city.id)],
+    },signal,timing,true);
+    return retried.campingNotes || !result.campingNotes ? retried : {...retried,campingNotes:result.campingNotes};
   };
 }

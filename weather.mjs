@@ -11,6 +11,55 @@ export function validZone(zone) {
   if (typeof zone !== 'string' || zone.length > 80) return false;
   try { new Intl.DateTimeFormat('en',{timeZone:zone}); return true; } catch { return false; }
 }
+function locationEntry(item) {
+  const {id,name,admin1,country,latitude,longitude,timezone,country_code}=item ?? {};
+  if (!Number.isSafeInteger(id) || typeof name!=='string' || !coordinate(latitude,90) ||
+      !coordinate(longitude,180) || !validZone(timezone)) return null;
+  return {id,name:name.slice(0,120),region:[admin1,country].filter(value=>typeof value==='string').join(' · ').slice(0,180),
+    latitude,longitude,timezone,...(typeof country_code==='string'?{countryCode:country_code}:{})};
+}
+
+const adminAddressTypes=new Set(['city','town','county','municipality','district','borough','suburb','village']);
+const koreanSuffixes=['시','군','구'];
+
+async function nominatimSearch(name, language, fetcher) {
+  async function query(q) {
+    const url=new URL('https://nominatim.openstreetmap.org/search');
+    url.searchParams.set('q',q);
+    url.searchParams.set('format','json');
+    url.searchParams.set('limit','5');
+    url.searchParams.set('addressdetails','1');
+    url.searchParams.set('accept-language',language);
+    const res=await fetcher(url,{signal:AbortSignal.timeout(5000),headers:{'User-Agent':'DHTravelApp/1.0'}}).catch(()=>null);
+    if (!res?.ok) return [];
+    const items=await res.json().catch(()=>[]);
+    return items.flatMap(item=>{
+      if (!adminAddressTypes.has(item.addresstype)) return [];
+      const lat=Number(item.lat),lon=Number(item.lon);
+      if (!Number.isFinite(lat)||!Number.isFinite(lon)) return [];
+      const addr=item.address??{};
+      const city=addr.city??addr.county??addr.town??addr.village??item.name;
+      if (!city) return [];
+      const cc=(addr.country_code??'').toUpperCase();
+      const timezone=cc==='KR'?'Asia/Seoul':null;
+      if (!timezone) return [];
+      const region=[addr.province??addr.state,addr.country].filter(Boolean).join(' · ');
+      const id=typeof item.osm_id==='number'?item.osm_id:item.place_id;
+      if (!Number.isSafeInteger(id)||id<=0) return [];
+      return [{id,name:city,region,latitude:lat,longitude:lon,timezone,...(cc?{countryCode:cc}:{})}];
+    }).slice(0,5);
+  }
+  const direct=await query(name);
+  if (direct.length) return direct;
+  const bare=name.replace(/[시군구특별시광역시도읍면]$/, '');
+  if (bare===name) {
+    for (const suffix of koreanSuffixes) {
+      const retry=await query(bare+suffix);
+      if (retry.length) return retry;
+    }
+  }
+  return [];
+}
 
 export function makeWeatherProvider(env = process.env, fetcher = fetch) {
   const key = env.OPEN_METEO_API_KEY;
@@ -32,7 +81,7 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
     used++;
     const promise = (async () => {
       try {
-        const response = await fetcher(url,{signal:AbortSignal.timeout(6500),redirect:'error'});
+        const response = await fetcher(url,{signal:AbortSignal.timeout(6500),redirect:'follow'});
         if (response.status === 429) throw fault(429,'weatherBusy');
         if (!response.ok) throw fault(502,'weatherError');
         return await response.json();
@@ -46,18 +95,23 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
   }
 
   return {
-    async search(name, language) {
+    async search(name, language, countryCode) {
       const [place,...qualifiers] = name.split(',');
-      const normalized = [searchAliases.get(place.trim()) ?? place,...qualifiers].join(',');
-      const body = await request('geocoding-api','search',{name:normalized,language,count:'8'});
+      const basePlace = place.trim();
+      const normalized = [searchAliases.get(basePlace) ?? basePlace,...qualifiers].join(',');
+      const body = await request('geocoding-api','search',{name:normalized,language,count:'8',...(countryCode?{countryCode}:{})});
       if (!body || body.error || (body.results !== undefined && !Array.isArray(body.results))) throw fault(502,'weatherError');
-      return (body.results ?? []).slice(0,8).filter(item => item &&
-        Number.isSafeInteger(item.id) && typeof item.name === 'string' &&
-        coordinate(item.latitude,90) && coordinate(item.longitude,180) && validZone(item.timezone)
-      ).map(({id,name,admin1,country,latitude,longitude,timezone,country_code}) => ({
-        id, name:name.slice(0,120), region:[admin1,country].filter(value => typeof value === 'string').join(' · ').slice(0,180),
-        latitude, longitude, timezone, ...(typeof country_code === 'string' ? {countryCode:country_code} : {}),
-      }));
+      const results = (body.results ?? []).slice(0,8).map(locationEntry).filter(Boolean);
+      if (results.length) return results;
+      // GeoNames has sparse Korean city coverage — fall back to Nominatim (OSM)
+      if (/[가-힣]/.test(basePlace) && qualifiers.length === 0) {
+        return nominatimSearch(name.trim(), language, fetcher);
+      }
+      return [];
+    },
+    async locationById(id,language) {
+      const result=locationEntry(await request('geocoding-api','get',{id,language}));
+      return result?.id===id?result:null;
     },
     async forecast({latitude,longitude,timezone}, start, end) {
       const today = new Intl.DateTimeFormat('sv-SE',{timeZone:timezone}).format(new Date());

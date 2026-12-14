@@ -1,9 +1,16 @@
 import { isOsmId } from './osm.mjs';
 import QRCode from 'qrcode/lib/server.js';
-import { parseDayProfile } from './public/day-preferences.js';
+import { parseDayProfile,parseRecommendationFoods } from './public/day-preferences.js';
 import { fault } from './faults.mjs';
 import { suggestionsWith } from './suggestions.mjs';
+import { recommendationPurpose,summarizeTravelPatterns } from './recommendation-purpose.mjs';
+import { parseBackpacking } from './backpacking.mjs';
+import { analyzeTravelRequest,parseRequestAnalysis } from './request-analysis.mjs';
+import { makeCandidatePhotos, regionalPhotoAssets } from './candidate-photos.mjs';
 import { makePlanner,planTime } from './planner.mjs';
+import { officialPlace } from './official-travel.mjs';
+import { makeOfficialCamping } from './camping-official.mjs';
+import { requestTiming } from './request-timing.mjs';
 import { checkSwap,indoorKinds,makeSwapReview } from './weather-swap.mjs';
 import { placeId,travelModes } from './maps.mjs';
 import { coordinate,validZone } from './weather.mjs';
@@ -23,11 +30,18 @@ function shareOrigin(host,baseUrl) {
 
 const publicFiles = {
   '/': ['index.html', 'text/html'],
+  '/home.js': ['home.js', 'text/javascript'],
+  '/planner': ['planner.html', 'text/html'],
   '/app.js': ['app.js', 'text/javascript'],
   '/day-preferences.js': ['day-preferences.js', 'text/javascript'],
   '/multi-day.js': ['multi-day.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
+  '/brand.css': ['brand.css', 'text/css'],
+  '/access.css': ['access.css', 'text/css'],
+  '/access-cover.jpg': ['access-cover.jpg', 'image/jpeg'],
+  '/LOGO.png': ['LOGO.png', 'image/png'],
+  '/logo.png': ['LOGO.png', 'image/png'],
 };
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -58,7 +72,9 @@ function itinerary(body) {
         typeof stop.notes !== 'string' || stop.notes.length > 2000) throw fault(400, 'invalid');
     const cost=parseCost(stop.cost);
     if(cost && !budget) throw fault(400,'budgetInvalid');
-    return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}) };
+    const lat=Number(stop.latitude),lon=Number(stop.longitude);
+    const hasCoords=Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
+    return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}), ...(hasCoords?{latitude:lat,longitude:lon}:{}) };
   });
   clean.sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (clean.some((stop,i) => i && stop.date === clean[i-1].date && stop.time === clean[i-1].time)) {
@@ -108,6 +124,11 @@ function itinerary(body) {
   if (body.travelPreferences != null) {
     const p = body.travelPreferences;
     if (typeof p !== 'object' || Array.isArray(p)) throw fault(400,'invalid');
+    if (p.request != null && (typeof p.request !== 'string' || p.request.length > 1200)) throw fault(400,'invalid');
+    const analysis=p.analysis===undefined ? undefined : parseRequestAnalysis(p.analysis);
+    if (analysis===null) throw fault(400,'invalid');
+    const foodTypes=p.foodTypes===undefined?[]:parseRecommendationFoods(p.foodTypes);
+    if (!foodTypes) throw fault(400,'invalid');
     const allowed={
       styles:['food','rest','sightseeing','balance','scenery','history','experience','shopping','photo','festival'],
       types:['budget','cheapest','backpacker','free','luxury','healing','solo','family','couple','friends','parents','camping','pet'],
@@ -122,12 +143,27 @@ function itinerary(body) {
       ...(p.types?.length?{types:p.types}:{}),
       ...(p.transport?.length?{transport:p.transport}:{}),
       ...(p.prefs?.length?{prefs:p.prefs}:{}),
+      ...(p.request?.trim()?{request:p.request.trim()}:{}),
+      ...(foodTypes.length?{foodTypes}:{}),
+      ...(analysis?{analysis}:{}),
     };
     if (Object.keys(tp).length) travelPreferences=tp;
   }
+  let preparation;
+  if (body.preparation!==undefined) {
+    const {checklist,reservations,notes}=body.preparation ?? {};
+    if (!Array.isArray(checklist)||checklist.length>60||
+        checklist.some(item=>!string(item?.label,160)||typeof item.done!=='boolean')||
+        !Array.isArray(reservations)||reservations.length>40||
+        reservations.some(item=>!string(item?.label,160)||!date(item.date)||item.date<start||item.date>end||
+          typeof item.notes!=='string'||item.notes.length>500)||
+        typeof notes!=='string'||notes.length>2000) throw fault(400,'invalid');
+    preparation={checklist:checklist.map(({label,done})=>({label:label.trim(),done})),
+      reservations:reservations.map(({label,date,notes})=>({label:label.trim(),date,notes:notes.trim()})),notes:notes.trim()};
+  }
   return { destination: destination.trim(), start, end, stops: clean,
     ...(dayProfiles?.length ? {dayProfiles} : {}), ...(budget ? {budget} : {}), ...(location ? {location} : {}),
-    ...(tripDetails?{tripDetails}:{}), ...(travelPreferences?{travelPreferences}:{}) };
+    ...(tripDetails?{tripDetails}:{}), ...(travelPreferences?{travelPreferences}:{}),...(preparation?{preparation}:{}) };
 }
 
 async function readBody(req) {
@@ -146,36 +182,65 @@ async function readBody(req) {
   throw fault(400, 'invalid');
 }
 
-export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,embedKey,readAsset,kick,stableSecret}) {
-  const suggest=suggestionsWith(weather,ai);
+export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
+  const suggest=suggestionsWith(weather,ai,backpackingProvider,makeOfficialCamping(),maps);
   const plan=makePlanner(maps,ai);
   const swap=makeSwapReview(maps,weather,Date.now,stableSecret);
   return async function route(req,res) {
+    const timing=requestTiming();
     const send = (status, body) => {
-      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+        'Server-Timing':timing.header() });
       res.end(JSON.stringify(body));
     };
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src https://www.google.com; img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src https://www.google.com https://www.openstreetmap.org https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com https://upload.wikimedia.org https://thumb.wikimedia.org https://i.ytimg.com");
     try {
       const {pathname,searchParams} = new URL(req.url, 'http://localhost');
+      if (req.method==='GET' && regionalPhotoAssets.has(pathname)) {
+        const data=await readAsset(pathname.slice(1));
+        res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=3600'});
+        return res.end(data);
+      }
       let identity=req.identity;
       if (privateAccess) {
         if (req.method==='POST' && pathname==='/api/private-login') {
           const {password,loginId}=await readBody(req);
-          res.setHeader('Set-Cookie',privateAccess.login(req,password,loginId));
-          return send(200,{ok:true});
+          res.setHeader('Set-Cookie',await privateAccess.login(req,password,loginId));
+          const admin=privateAccess.checkAdmin?.(loginId)??false;
+          return send(200,{ok:true,admin});
         }
         if (req.method==='GET' && pathname==='/private-login.js') {
           const script=await readAsset('private-login.js');
           res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});
           return res.end(script);
         }
-        const session=privateAccess.authenticate(req);
+        if (req.method==='POST' && pathname==='/api/register') {
+          const {loginId,password}=await readBody(req);
+          if(!privateAccess.canRegister)throw fault(404,'unavailable');
+          res.setHeader('Set-Cookie',await privateAccess.register(req,loginId,password));
+          return send(200,{ok:true});
+        }
+        if (req.method==='GET' && pathname==='/register.js') {
+          const script=await readAsset('register.js');
+          res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});
+          return res.end(script);
+        }
+        const session=await privateAccess.authenticate(req);
         if (session && typeof session==='object') identity=session;
-        if (!session && !['/style.css','/favicon.ico','/api/login-settings'].includes(pathname)) {
+        if (!session && !['/style.css','/brand.css','/access.css','/access-cover.jpg','/favicon.ico','/api/login-settings','/LOGO.png','/logo.png'].includes(pathname)) {
           if (req.method==='GET' && pathname==='/') {
+            const page=await readAsset('private-login.html');
+            res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+            return res.end(page);
+          }
+          if (req.method==='GET' && pathname==='/register') {
+            const page=await readAsset('register.html');
+            res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+            return res.end(page);
+          }
+          if (req.method==='GET' && ['/planner','/admin'].includes(pathname)) {
             const page=await readAsset('private-login.html');
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
             return res.end(page);
@@ -186,23 +251,66 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
           res.setHeader('Set-Cookie',privateAccess.logout(req));
           return send(200,{ok:true});
         }
+        if (req.method==='GET' && pathname==='/admin') {
+          if(!identity?.admin){res.writeHead(302,{Location:'/'});return res.end();}
+          const page=await readAsset('admin.html');
+          res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+          return res.end(page);
+        }
+        if (req.method==='GET' && pathname==='/admin.js') {
+          if(!identity?.admin)throw fault(403,'ownerOnly');
+          const script=await readAsset('admin.js');
+          res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'});
+          return res.end(script);
+        }
       }
-      if (req.method==='GET' && pathname==='/api/login-settings') return send(200,{requiresId:Boolean(privateAccess?.requiresId)});
+      if (req.method==='GET' && pathname==='/api/login-settings') return send(200,{requiresId:Boolean(privateAccess?.requiresId),canRegister:Boolean(privateAccess?.canRegister)});
       if (req.method==='GET' && pathname==='/api/private-status') {
-        return send(200,{enabled:Boolean(privateAccess),...(identity?.email ? {email:identity.email} : {}),...(identity?.name ? {username:identity.name} : {})});
+        return send(200,{enabled:Boolean(privateAccess),admin:Boolean(identity?.admin),...(identity?.email ? {email:identity.email} : {}),...(identity?.name ? {username:identity.name} : {})});
       }
       if (req.method==='GET' && pathname==='/api/my-trips') {
         if(!identity || !store.listAccount)throw fault(401,'privateRequired');
         return send(200,await store.listAccount(identity.account));
       }
+      if (pathname==='/api/favorites' && ['GET','PUT'].includes(req.method)) {
+        if(!identity?.account)throw fault(401,'privateRequired');
+        if(req.method==='GET')return send(200,await store.listFavorites(identity.account));
+        const {id,saved}=await readBody(req);
+        if(!placeId(id) || typeof saved!=='boolean')throw fault(400,'invalid');
+        return send(200,await store.setFavorite(identity.account,id,saved));
+      }
+      if (pathname.startsWith('/api/admin')) {
+        if(!identity?.admin)throw fault(403,'ownerOnly');
+        if(req.method==='GET' && pathname==='/api/admin/users')return send(200,await store.listUsers());
+        if(req.method==='GET' && pathname==='/api/admin/trips')return send(200,await store.listAllTrips());
+        if(req.method==='GET' && pathname==='/api/admin/storage')return send(200,await store.getStorageInfo());
+        if(req.method==='DELETE' && pathname.startsWith('/api/admin/users/')){
+          const accountKey=pathname.slice('/api/admin/users/'.length);
+          if(!/^[a-f0-9]{64}$/.test(accountKey))throw fault(400,'invalid');
+          await store.deleteUser(accountKey);
+          return send(200,{ok:true});
+        }
+        if(req.method==='DELETE' && pathname.startsWith('/api/admin/trips/')){
+          const id=pathname.slice('/api/admin/trips/'.length);
+          if(!/^[\w-]{43}$/.test(id))throw fault(400,'invalid');
+          await store.deleteAnyTrip(id);
+          return send(200,{ok:true});
+        }
+        throw fault(404,'unavailable');
+      }
       if (req.method==='GET' && pathname==='/go/maps') {
         const to=searchParams.get('to'),from=searchParams.get('from'),mode=searchParams.get('mode'),lang=searchParams.get('lang');
         const modeNames={DRIVE:'driving',WALK:'walking',BICYCLE:'bicycling',TRANSIT:'transit'};
-        if(!maps.resolve || !isOsmId(to) || (from!==null && !isOsmId(from)) ||
-            (mode!==null && !Object.hasOwn(modeNames,mode)) || !['ko','en'].includes(lang))throw fault(400,'invalid');
-        const records=await maps.resolve(from ? [to,from] : [to],lang);
+        if((mode!==null && !Object.hasOwn(modeNames,mode)) || !['ko','en'].includes(lang))throw fault(400,'invalid');
+        const ids=from!==null ? [to,from] : [to];
+        const sources=ids.map(id=>officialPlace(id,lang));
+        if(ids.some((id,index)=>!sources[index] && (!maps.resolve || !isOsmId(id))))throw fault(400,'invalid');
+        const osmIds=ids.filter(isOsmId);
+        const osmPlaces=osmIds.length ? await maps.resolve(osmIds,lang) : [];
+        const records=ids.map((id,index)=>sources[index] ?? osmPlaces[osmIds.indexOf(id)]);
         if(records.some(record=>!record))throw fault(404,'missingPlace');
-        const coords=record=>record.latitude+','+record.longitude;
+        const coords=record=>coordinate(record.latitude,90) && coordinate(record.longitude,180)
+          ? record.latitude+','+record.longitude : record.address;
         const directions=new URL('https://www.google.com/maps/dir/');
         directions.search=new URLSearchParams({api:'1',destination:coords(records[0]),
           ...(from ? {origin:coords(records[1])} : {}),...(mode ? {travelmode:modeNames[mode]} : {})});
@@ -220,30 +328,63 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         if (!body.date || !date(body.date) || !planTime(first) || !planTime(last) || first>=last ||
             !string(location?.name,120) || !coordinate(location.latitude,90) || !coordinate(location.longitude,180) ||
             !validZone(location.timezone) || !travelModes.includes(mode) || !['ko','en'].includes(lang) ||
-            typeof preferences!=='string' || preferences.length>1200 || !Number.isInteger(limit) || limit<1 || limit>5 ||
+            typeof preferences!=='string' || preferences.length>1200 || !Number.isInteger(limit) || limit<1 || limit>8 ||
             !Array.isArray(exclude) || exclude.length>2000 || exclude.some(value=>!placeId(value))) throw fault(400,'draftInput');
         const today=new Intl.DateTimeFormat('sv-SE',{timeZone:location.timezone}).format(new Date());
         if (body.date<today) throw fault(400,'draftInput');
         const profile=body.profile===undefined ? undefined : parseDayProfile(body.profile,{complete:true});
+        const foodTypes=body.foodTypes===undefined?[]:parseRecommendationFoods(body.foodTypes);
+        if (!foodTypes) throw fault(400,'draftInput');
+        const occupied=body.occupied ?? [];
+        if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
+          !(planTime(stop.endTime) || stop.endTime==='24:00') || stop.time>=stop.endTime ||
+          (stop.placeId!==undefined && !placeId(stop.placeId)))) throw fault(400,'draftInput');
         if (body.profile!==undefined && (!profile || profile.date!==body.date || profile.first!==first ||
-            profile.last!==last || profile.mode!==mode || profile.limit!==limit || profile.preferences!==preferences)) {
+            profile.last!==last || profile.mode!==mode || profile.limit!==limit ||
+            (profile.preferences.trim() && profile.preferences!==preferences))) {
           throw fault(400,'dayInvalid');
         }
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile},controller.signal);
+          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,occupied},controller.signal,timing);
+        if (!res.destroyed) return send(200,result);
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/api/destination-photos') {
+        const {topics,lang,latitude,longitude,kind,officialId}=await readBody(req);
+        const official=['ko','en'].includes(lang) && officialId ? officialPlace(officialId,lang) : null;
+        if (official?.photoFile) return send(200,await candidatePhotos({official:{name:official.name,photoFile:official.photoFile}}));
+        if (!Array.isArray(topics)||topics.length>6||
+            topics.some(topic=>!string(topic,120)||topic.includes('|'))||!['ko','en'].includes(lang)||
+            !['food','attraction'].includes(kind)||!coordinate(latitude,90)||!coordinate(longitude,180)) throw fault(400,'invalid');
+        return send(200,await candidatePhotos({topics,lang,latitude,longitude,kind}));
+      }
+      if (req.method === 'POST' && pathname === '/api/travel-request') {
+        const {text,lang}=await readBody(req);
+        if (!string(text,1200) || !['ko','en'].includes(lang)) throw fault(400,'invalid');
+        const controller=new AbortController();
+        res.once('close',()=>controller.abort());
+        const aiStarted=performance.now();
+        const result=await analyzeTravelRequest(ai,text.trim(),lang,controller.signal);
+        timing.mark('intent_ai',aiStarted);
+        if (!result) throw fault(502,'aiError');
         if (!res.destroyed) return send(200,result);
         return;
       }
       if (req.method === 'POST' && pathname === '/api/suggestions') {
         const body = await readBody(req);
-        const {start,end,lang,scope,origin,preferences,exclude,mode,travelPreferences,mustVisit} = body;
+        const {start,end,lang,scope,origin,preferences,exclude,excludeLocationIds=[],mode,travelPreferences,mustVisit} = body;
+        const backpacking=body.backpacking===undefined ? undefined : parseBackpacking(body.backpacking);
+        if (backpacking===null) throw fault(400,'invalid');
+        const analysis=body.analysis===undefined ? undefined : parseRequestAnalysis(body.analysis);
+        if (analysis===null) throw fault(400,'invalid');
         if (!date(start) || !date(end) || start>end || !['ko','en'].includes(lang) ||
             !['global','korea','overseas'].includes(scope) || !['auto','custom'].includes(mode) ||
             typeof origin !== 'string' || origin.length>100 || typeof preferences !== 'string' || preferences.length>1200 ||
             !Array.isArray(exclude) || exclude.length>25 || exclude.some(name=>!string(name,120)) ||
-            (mode==='custom' && !preferences.trim() && !travelPreferences)) throw fault(400,'invalid');
+            !Array.isArray(excludeLocationIds) || excludeLocationIds.length>200 || excludeLocationIds.some(id=>!Number.isSafeInteger(id) || id<1) ||
+            (mode==='custom' && !preferences.trim() && !travelPreferences && !backpacking)) throw fault(400,'invalid');
         if (mustVisit != null && (typeof mustVisit !== 'string' || mustVisit.length > 1200)) throw fault(400,'invalid');
         let combinedPreferences = preferences;
         if (travelPreferences && typeof travelPreferences === 'object' && !Array.isArray(travelPreferences)) {
@@ -257,7 +398,16 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         if (mustVisit?.trim()) combinedPreferences=[combinedPreferences,'must visit: '+mustVisit.trim()].filter(Boolean).join('\n').slice(0,1200);
         const controller = new AbortController();
         res.once('close',()=>controller.abort());
-        const result = await suggest({start,end,lang,scope,origin,preferences:combinedPreferences,exclude,mode},controller.signal);
+        const selectedFoods=travelPreferences?.foodTypes===undefined?[]:parseRecommendationFoods(travelPreferences.foodTypes);
+        if (!selectedFoods) throw fault(400,'invalid');
+        const purpose=recommendationPurpose({styles:travelPreferences?.styles,preferences,analysis,backpacking,selectedFoods});
+        let travelPattern;
+        if (body.useTravelPattern===true && mode==='auto' && !backpacking && identity?.account && purpose.primary==='automatic') {
+          const saved=await Promise.resolve().then(()=>store.readAccountTravelPreferences?.(identity.account)).catch(()=>[]);
+          const summary=summarizeTravelPatterns(saved ?? []);
+          if (summary.styles.length || summary.foodTypes.length) travelPattern=summary;
+        }
+        const result = await suggest({start,end,lang,scope,origin,preferences:combinedPreferences,exclude,excludeLocationIds,mode,backpacking,analysis,purpose,travelPattern,deferForecast:body.deferForecast===true},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }
@@ -276,13 +426,21 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
       if (req.method === 'GET' && pathname === '/api/maps/photos') {
         const id=searchParams.get('id'),lang=searchParams.get('lang');
         if (!placeId(id) || !['ko','en'].includes(lang)) throw fault(400,'invalid');
+        if (officialPlace(id,lang)) return send(200,[]);
         return send(200,await maps.photos(id,lang));
+      }
+      if (req.method === 'GET' && pathname === '/api/video') {
+        const name=searchParams.get('name'),lang=searchParams.get('lang');
+        if (typeof name!=='string'||name.length<1||name.length>200||!['ko','en'].includes(lang)) throw fault(400,'invalid');
+        if (!youtube) throw fault(503,'youtubeSetup');
+        const query=name.trim()+' '+(lang==='ko'?'여행 가이드 관광':'travel guide destination');
+        return send(200,await youtube.search(query,lang));
       }
       if (req.method === 'GET' && pathname === '/api/maps/place') {
         const id = searchParams.get('id');
         const lang = searchParams.get('lang');
         if (!placeId(id) || !['ko','en'].includes(lang)) throw fault(400,'invalid');
-        return send(200,await maps.details(id,lang));
+        return send(200,officialPlace(id,lang) ?? await maps.details(id,lang));
       }
       if (req.method === 'GET' && pathname === '/api/maps/route') {
         const origin = searchParams.get('origin');
@@ -314,10 +472,15 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         return send(200, await weather.forecast({latitude,longitude,timezone}, start,end));
       }
       if (req.method === 'GET' && pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+      if (req.method === 'GET' && pathname === '/' && identity?.admin && searchParams.get('view')!=='home') {
+        res.writeHead(302,{Location:'/admin','Cache-Control':'no-store'});
+        return res.end();
+      }
       const asset = publicFiles[pathname];
       if (req.method === 'GET' && Object.hasOwn(publicFiles, pathname)) {
         const data = await readAsset(asset[0]);
-        res.writeHead(200, { 'Content-Type': asset[1] + '; charset=utf-8', ...(privateAccess ? {'Cache-Control':'no-store'} : {}) });
+        const ct = asset[1].startsWith('image/') ? asset[1] : asset[1] + '; charset=utf-8';
+        res.writeHead(200, { 'Content-Type': ct, ...(privateAccess ? {'Cache-Control':'no-store'} : {}) });
         res.end(data);
         return;
       }
@@ -331,7 +494,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
       const capability=req.headers.authorization?.match(/^Bearer ([\w-]{43})$/)?.[1];
       const key=identity ? {capability,account:identity.account} : capability;
       if (!section && req.method === 'DELETE') {
-        store.deleteTrip(id, key);
+        await store.deleteTrip(id, key);
         return send(200, {ok:true});
       }
       if (section==='/duplicate') {
@@ -350,7 +513,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         await store.verifyShare(id,key,secret);
         const origin=shareOrigin(req.headers.host,baseUrl);
         if (!origin) throw fault(503,'shareOrigin');
-        const url=new URL('/',origin);
+        const url=new URL('/planner',origin);
         url.hash=new URLSearchParams({id,key:secret});
         return send(200,{image:await QRCode.toDataURL(url.href,{width:300,errorCorrectionLevel:'M'})});
       }

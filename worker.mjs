@@ -6,8 +6,11 @@ import { openGitHubStore } from './github-store.mjs';
 import { makePrivateAccess } from './private-access.mjs';
 import { makeWeatherProvider } from './weather.mjs';
 import { makeOsmProvider } from './osm.mjs';
+import { makeMapsProvider } from './maps.mjs';
 import { makeCloudflareAI } from './cloudflare-ai.mjs';
+import { makeCandidatePhotos } from './candidate-photos.mjs';
 import { makeRateProvider } from './budget.mjs';
+import { makeYouTubeProvider } from './youtube.mjs';
 import { createWeatherMonitor } from './weather-monitor.mjs';
 import { fault } from './faults.mjs';
 
@@ -20,9 +23,13 @@ export function makeWorkerRuntime(env,fetcher=fetch) {
   const secret=purpose=>createHmac('sha256',key).update(purpose).digest();
   const store=openGitHubStore(env,fetcher);
   const weather=makeWeatherProvider({OPEN_METEO_EVALUATION:env.OPEN_METEO_EVALUATION},fetcher);
-  const maps=makeOsmProvider(fetcher);
+  const allowBillable=env.ALLOW_BILLABLE_APIS==='1';
+  const openMaps=makeOsmProvider(fetcher);
+  const maps=allowBillable && env.GOOGLE_MAPS_SERVER_KEY ? makeMapsProvider(env,fetcher) : openMaps;
   const ai=makeCloudflareAI(env,fetcher);
-  const privateAccess=useCodes ? makeCodeAccess({TRIP_ACCESS_USERS:env.TRIP_ACCESS_USERS},secret('code-access')) :
+  const candidatePhotos=makeCandidatePhotos(fetcher);
+  const youtube=env.YOUTUBE_API_KEY ? makeYouTubeProvider(env,fetcher) : null;
+  const privateAccess=useCodes ? makeCodeAccess({TRIP_ACCESS_USERS:env.TRIP_ACCESS_USERS},secret('code-access'),Date.now,store) :
     useAccess ? null : makePrivateAccess({PRIVATE_ACCESS_PASSWORD:env.PRIVATE_ACCESS_PASSWORD},
     Date.now,secret('private-access:'+env.PRIVATE_ACCESS_PASSWORD));
   const identify=useAccess ? makeAccessIdentity(env,fetcher) : null;
@@ -39,6 +46,7 @@ export function makeWorkerRuntime(env,fetcher=fetch) {
         return await response.arrayBuffer();
       };
       const router=buildRouter({store,weather,maps,ai,rate,privateAccess,readAsset,stableSecret:secret('weather-approval'),
+        embedKey:allowBillable ? env.GOOGLE_MAPS_EMBED_KEY : undefined,youtube,backpackingProvider:openMaps,candidatePhotos,
         baseUrl:env.PUBLIC_BASE_URL || origin,kick:()=>ctx.waitUntil(monitor.run().catch(error=>console.error(error.name)))});
       const url=new URL(request.url);
       const headers=Object.fromEntries(request.headers);
@@ -74,6 +82,9 @@ function runtime(env) {
 }
 export default {
   async fetch(request,env,ctx) {
+    if (request.method==='GET' && new URL(request.url).pathname==='/api/build') {
+      return Response.json({version:env.DEPLOYMENT_VERSION?.id ?? null},{headers:{'Cache-Control':'no-store'}});
+    }
     try{return await runtime(env).handle(request,ctx);}
     catch(error){
       if(request.method==='GET' && new URL(request.url).pathname==='/' && error.status===503){
