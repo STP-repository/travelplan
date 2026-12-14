@@ -1150,8 +1150,6 @@ function applyLang() {
   byId('aside-step3').textContent = t('aside3');
   byId('saved-title').textContent = t('savedTitle');
   byId('saved-view-all').textContent = t('savedViewAll');
-  byId('hint-title').textContent = t('hintTitle');
-  byId('hint-sub').textContent = t('hintSub');
   byId('rec-title').textContent = t('recTitle');
   byId('rec-more').textContent=t('recMore');
   for (const [id,key] of [['title','Title'],['first-label','First'],['last-label','Last'],['mode-label','Mode'],['count-label','Count']]) {
