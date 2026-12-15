@@ -364,6 +364,8 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const styles=body.styles ?? [];
         if (!Array.isArray(styles) || styles.length>10 || styles.some(style=>!['food','rest','sightseeing','balance','scenery','history','experience','shopping','photo','festival'].includes(style))) throw fault(400,'draftInput');
         const journey=body.journey;
+        const dayOrigin=body.dayOrigin;
+        if (dayOrigin!==undefined && (!placeId(dayOrigin?.placeId) || dayOrigin.time!==first)) throw fault(400,'draftInput');
         const recentPlaces=body.recentPlaces ?? [];
         if (!Array.isArray(recentPlaces) || recentPlaces.length>60 || recentPlaces.some(place=>!placeId(place?.id) || !string(place.name,200) ||
           (place.latitude!==undefined && !coordinate(place.latitude,90)) ||
@@ -386,7 +388,7 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces},controller.signal,timing);
+          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces,dayOrigin},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }

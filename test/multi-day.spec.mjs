@@ -4,6 +4,7 @@ test('different day preferences reach the planner, preserve existing stops and p
  const first='2099-11-01',second='2099-11-02',existing='2099-11-03';
  const location={id:1,name:'Paris',region:'France',latitude:48.85,longitude:2.35,timezone:'Europe/Paris'};
  const seen=[];
+ const lodging=[{id:'osm_node_1',name:'Fixture hotel',website:'https://example.com/hotel'}];
  await page.setViewportSize({width:390,height:844});
  await page.addInitScript(()=>localStorage.setItem('trip-language','en'));
  await page.route('**/api/destinations?*',route=>route.fulfill({json:[location]}));
@@ -14,12 +15,12 @@ test('different day preferences reach the planner, preserve existing stops and p
    const placeId='place_'+choice;
    if (body.occupied?.length) return route.fulfill({json:{visits:[{
      date:body.date,time:'11:00',endTime:'12:00',place:{id:'gap_'+choice,name:'Gap stop'},hours:'usualHours',
-   }],warnings:[]}});
+   }],warnings:[],...(body.date===first?{lodging}:{})}});
    return route.fulfill({json:{visits:[{date:body.date,time:'09:00',endTime:'10:00',slot:'breakfast',
      place:{id:body.exclude.includes(placeId)?'replacement_'+choice:placeId,name:'Fixture '+choice,address:'Paris'},hours:'usualHours',
      protection:body.profile.slots.breakfast.fixed?'fixed':undefined}],
      warnings:body.date===first?[{key:'draftLodgingPending'}]:[],
-     ...(body.date===first?{lodging:[{id:'osm_node_1',name:'Fixture hotel',website:'https://example.com/hotel'}]}:{})}});
+     ...(body.date===first?{lodging}:{})}});
  });
  await page.goto('/planner');
  await page.locator('[name=destination]').fill('Paris');
@@ -97,6 +98,22 @@ test('different day preferences reach the planner, preserve existing stops and p
  await expect(page.locator('.entry[data-place-id="gap_korean_restaurant"]')).toHaveCount(1);
  await expect(page.locator('.entry[data-place-id="place_korean_restaurant"] [data-field=protection]')).toHaveValue('fixed');
  await expect(page.locator('.entry')).toHaveCount(4);
+ await page.locator('#multi-dates [data-date="'+second+'"]').click();
+ await page.locator('#multi-day-editor').getByLabel('Create a draft for this date').check();
+ await page.getByRole('button',{name:'Draft selected dates'}).click();
+ await page.getByText('View lodging candidates',{exact:true}).click();
+ for (const [label,value] of [['Check-in start','15:00'],['Check-in end','15:30'],['Checkout start','08:30'],['Checkout end','09:00']]) {
+   await page.getByLabel(label,{exact:true}).fill(value);
+ }
+ await page.getByRole('button',{name:'Add lodging to itinerary'}).click();
+ await expect(page.locator('.entry[data-activity-kind="lodging_checkin"]')).toHaveCount(1);
+ await expect(page.locator('.entry[data-activity-kind="lodging_checkout"]')).toHaveCount(1);
+ await expect.poll(()=>seen.findLast(body=>body.date===second)?.dayOrigin).toEqual({placeId:'osm_node_1',time:'08:00'});
+ await expect(page.getByRole('button',{name:'Draft selected dates'})).toBeEnabled();
+ await page.getByRole('button',{name:'Save',exact:true}).click();
+ await expect(page.locator('#status')).toHaveText('Itinerary saved.');
+ await page.reload();
+ await expect(page.locator('.entry[data-activity-kind="lodging_checkout"]')).toHaveCount(1);
  await page.locator('#language').click();
  await expect(page.getByText('여러 날짜 일정과 시간대별 조건')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);

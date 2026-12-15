@@ -1376,6 +1376,8 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
     return !validMapPoint(stop)&&validMapPoint(cached)?{...stop,latitude:cached.latitude,longitude:cached.longitude,name:stop.name||cached.name}:stop;
   });
   const filtered=filterDay?all.filter(s=>s.date===filterDay):all;
+  const lodgingIn=all.find(stop=>stop.activityKind==='lodging_checkin');
+  const lodgingOut=all.find(stop=>stop.activityKind==='lodging_checkout' && stop.placeId===lodgingIn?.placeId);
   const unresolved=filtered.filter(s=>openMapPlace(s)&&!validMapPoint(s)&&s.placeId);
   if(unresolved.length){
     void (async()=>{
@@ -1421,7 +1423,12 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
     marker.bindPopup(popup).addTo(leafletMap);
     leafletLayers.push(marker);bounds.push([stop.latitude,stop.longitude]);
     const prev=filtered[idx-1];
-    if(openMapPlace(prev)&&validMapPoint(prev)&&prev.date===stop.date)segments.push({prev,stop,color});
+    if(prev?.date===stop.date){
+      if(openMapPlace(prev)&&validMapPoint(prev))segments.push({prev,stop,color});
+    }else if(lodgingOut && lodgingIn.date<stop.date && stop.date<lodgingOut.date && openMapPlace(lodgingIn) && validMapPoint(lodgingIn)){
+      segments.push({prev:lodgingIn,stop,color});
+      bounds.push([lodgingIn.latitude,lodgingIn.longitude]);
+    }
   }
   leafletMap.fitBounds(bounds,{padding:[24,24],maxZoom:15});
   refreshLeafletSize();
@@ -2161,6 +2168,21 @@ const multiDay=initMultiDay({
   },
   previewPhoto:itineraryView ? addItineraryPhoto : undefined,
   overlapsVisit:visit=>occupiedForDate(visit.date)?.some(stop=>stop.time<visit.endTime && visit.time<stop.endTime) ?? true,
+  addLodging:(place,...stops)=>{
+    if(entries.querySelector('[data-activity-kind="lodging_checkin"]') || stops.some(stop=>
+      occupiedForDate(stop.date)?.some(existing=>existing.time<stop.endTime && stop.time<existing.endTime) ?? true))return false;
+    for(const stop of stops)addStop({...stop,name:place.name,placeId:place.id,latitude:place.latitude,longitude:place.longitude,
+      protection:'fixed',notes:lang==='ko'?'직접 입력한 계획 시간입니다. 예약 및 운영시간은 숙소에 확인하세요.':'Traveler-entered planning time. Confirm hours and booking with the property.'});
+    dirty=true;
+    return true;
+  },
+  lodgingOrigin:(date,first)=>{
+    const checkIn=entries.querySelector('[data-activity-kind="lodging_checkin"]');
+    const checkOut=entries.querySelector('[data-activity-kind="lodging_checkout"]');
+    if(!checkIn?.dataset.placeId || !checkOut || checkIn.querySelector('[data-field=date]').value>=date ||
+        checkOut.querySelector('[data-field=date]').value<=date)return null;
+    return {placeId:checkIn.dataset.placeId,time:first};
+  },
   acceptActivity:({location:base,...activity})=>addStop({...activity,notes:base ?? ''}),
   accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,activityKind:visit.activityKind,
     protection:visit.protection,name:notes || p.sourceKind==='official'?p.name:'',notes,

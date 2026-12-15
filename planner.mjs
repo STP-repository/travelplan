@@ -426,7 +426,7 @@ export function makePlanner(maps,request,openMaps=maps) {
         continue;
       }
       if (!verified.length) issue('draftNoHours');
-      const previousDraft=accepted.at(-1);
+      const previousDraft=accepted.at(-1) ?? (input.dayOrigin?{endTime:input.dayOrigin.time,place:{id:input.dayOrigin.placeId}}:null);
       const earlier=occupied.filter(stop=>stop.endTime<=slot.time).sort((a,b)=>a.endTime.localeCompare(b.endTime)).at(-1);
       const later=occupied.find(stop=>stop.time>=slot.endTime);
       const previous=earlier && (!previousDraft || earlier.endTime>=previousDraft.endTime)

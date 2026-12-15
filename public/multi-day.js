@@ -402,6 +402,32 @@ export function initMultiDay(ui) {
               link.href=place.website;link.target='_blank';link.rel='noopener';
               card.append(link);
             }
+            const inputs=['체크인 시작','체크인 종료','체크아웃 시작','체크아웃 종료'].map((ko,index)=>{
+              const label=node('label',getLang()==='ko'?ko:['Check-in start','Check-in end','Checkout start','Checkout end'][index]);
+              const input=node('input');input.type='time';
+              label.append(input);card.append(label);return input;
+            });
+            const feedback=node('p');
+            feedback.setAttribute('role','status');
+            const select=node('button',getLang()==='ko'?'숙소를 일정에 추가':'Add lodging to itinerary');
+            select.type='button';
+            select.addEventListener('click',()=>{
+              if(running)return;
+              const valid=range();
+              const [time,endTime,outTime,outEnd]=inputs.map(input=>input.value);
+              const checkIn={date,time,endTime,activityKind:'lodging_checkin'};
+              const checkOut={date:valid?.b,time:outTime,endTime:outEnd,activityKind:'lodging_checkout'};
+              if(!valid || date!==valid.a || valid.a===valid.b || entry.signature!==locationKey() ||
+                !time || !endTime || !outTime || !outEnd || time>=endTime || outTime>=outEnd ||
+                !ui.addLodging?.(place,checkIn,checkOut)){
+                feedback.textContent=getLang()==='ko'?'시간 범위와 기존 일정 또는 숙소 중복을 확인해 주세요.':'Check the times, existing stops, and lodging already added.';
+                return;
+              }
+              byId('multi-replace-existing').checked=false;
+              renderDates();
+              generate.click();
+            });
+            card.append(select,feedback);
             lodging.append(card);
           }
           panel.append(lodging);
@@ -542,9 +568,10 @@ export function initMultiDay(ui) {
           const {first,last,preferences,mode,limit}=day;
           const foodTypes=ui.getFoodTypes?.() ?? [];
           const styles=ui.getTravelStyles?.() ?? [];
+          const dayOrigin=ui.lodgingOrigin?.(date,first);
           const phase=summary?.days?.find(day=>day.date===date) ?? summary?.[date===journey.start?'outbound':date===journey.end?'return':'stay'];
           const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences,globalPreferences:tripPreferences,mode,limit,recentPlaces,
-            profile:day,lang:getLang(),exclude:used,journey,...(summary?{design:summary}:{}),...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
+            profile:day,lang:getLang(),exclude:used,journey,...(dayOrigin?{dayOrigin}:{}),...(summary?{design:summary}:{}),...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
           if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,phase,designUnavailable:!fullyScheduled&&!summary,
             occupiedSignature:occupied?JSON.stringify(occupied):undefined});
           if (!signalController.signal.aborted) generatedPlaces.push(...result.visits.map(({place})=>({

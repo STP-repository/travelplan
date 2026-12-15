@@ -144,6 +144,21 @@ test('an overnight hotel search returns matching candidates without implying a r
  assert.deepEqual(result.visits,[]);
 });
 
+test('the first visit allows enough travel time from the previous night’s lodging',async()=>{
+ const provider={
+   planningSearch:async()=>[venue('museum')],
+   route:async(from,to,mode)=>{
+     assert.deepEqual([from,to,mode],['hotel','museum','WALK']);
+     return {seconds:3600,distanceMeters:4000};
+   },
+ };
+ const plan=makePlanner(provider,async()=>({visits:[{time:'10:00',endTime:'11:00',query:'museum'}]}));
+ const valid=await plan({...input,dayOrigin:{placeId:'hotel',time:'09:00'}});
+ assert.equal(valid.visits[0].transfer.seconds,3600);
+ const tooEarly=await plan({...input,first:'09:30',dayOrigin:{placeId:'hotel',time:'09:30'}});
+ assert.deepEqual(tooEarly.visits,[]);
+});
+
 test('the model selects an available backup search after an actual provider error',async()=>{
  const searches=[];
  const maps={planningSearch:async()=>{throw new Error('upstream');}};
