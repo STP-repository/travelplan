@@ -1,6 +1,55 @@
 const base='https://reservation.knps.or.kr';
 const remain=base+'/reservation/searchCampRemainSite.do';
 export const officialCampingAreas=['무주','부안'];
+const directory='https://www.gocamping.or.kr/bsite/camp/info/';
+const cleanHtml=value=>value.replace(/<[^>]+>/g,' ').replace(/&nbsp;|\s+/g,' ').replaceAll('&amp;','&').trim();
+
+export function makeCampingDirectory(fetcher=fetch) {
+  const cache=new Map();
+  const read=async(url,signal)=>{
+    const timeout=AbortSignal.timeout(5500);
+    const response=await fetcher(url,{signal:signal?AbortSignal.any([signal,timeout]):timeout});
+    if (!response.ok) throw new Error('campingDirectory');
+    return response.text();
+  };
+  return async ({area='',kind,signal,page=1})=>{
+    const query=area || (kind==='autocamp'?'오토캠핑':'');
+    const key=JSON.stringify([query,page]);
+    const cached=cache.get(key);
+    if (cached?.until>Date.now()) return cached.rows;
+    const listing=await read(directory+'list.do?'+new URLSearchParams({searchKrwd:query,pageIndex:String(page)}),signal);
+    const ids=[...new Set([...listing.matchAll(/\/bsite\/camp\/info\/read\.do\?c_no=(\d{1,9})/gu)].map(match=>match[1]))].slice(0,5);
+    const details=await Promise.allSettled(ids.map(async id=>{
+      const source=directory+'read.do?c_no='+id;
+      const html=await read(source,signal);
+      const [,region,heading]=html.match(/<h2\b[^>]*class="subject[^>]*>\s*<span[^>]*>\[([^\]]+)\]<\/span>([\s\S]*?)<\/h2>/u) ?? [];
+      const field=label=>html.match(new RegExp(`<dt[^>]*>\\s*${label}\\s*</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,'u'))?.[1] ?? '';
+      const name=heading && cleanHtml(heading);
+      const address=cleanHtml(field('주소'));
+      const latitude=Number(html.match(/\bvar\s+lat\s*=\s*"([\d.]+)"/u)?.[1]);
+      const longitude=Number(html.match(/\bvar\s+lng\s*=\s*"([\d.]+)"/u)?.[1]);
+      const type=cleanHtml(field('업종') || field('야영장 유형') || field('주요시설') || field('캠핑장 유형'));
+      if (!name || !region || !address || !Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+          latitude<32 || latitude>39 || longitude<124 || longitude>133) return null;
+      const vehicleVerified=/자동차\s*야영장/u.test(type);
+      const walkCamping=/일반\s*야영장/u.test(type);
+      if (!(vehicleVerified || walkCamping)) return null;
+      const reservation=field('예약페이지').match(/href="(https:\/\/[^"<>\s]+)"/u)?.[1]?.replaceAll('&amp;','&');
+      const amenities=cleanHtml(field('기타 부대시설') || field('부대시설')).split(/[,·/]/u).map(item=>item.trim());
+      const facilities=Object.fromEntries(Object.entries({electricity:'전기',wifi:'무선인터넷'}).filter(([,label])=>amenities.includes(label))
+        .map(([key])=>[key,'verified']));
+      return {id:1000000000+Number(id),name,address,region,latitude,longitude,source,sourceLabel:'한국관광공사 고캠핑',
+        vehicleVerified,walkCamping,facilities,toilets:'unknown',food:[],checkedAt:new Date().toISOString(),
+        ...(reservation?{booking:{status:'unknown',url:reservation}}:{})};
+    }));
+    const rows=details.flatMap(result=>result.status==='fulfilled' && result.value?[result.value]:[]);
+    if (rows.length) {
+      if (cache.size>=32) cache.delete(cache.keys().next().value);
+      cache.set(key,{rows,until:Date.now()+600000});
+    }
+    return rows;
+  };
+}
 const entries=[
   {area:/^(무주(?:군|읍)?|muju(?:-gun)?)$/i,name:'덕유대1 야영장',nameEn:'Deogyudae 1 Campground',park:'B05',
     address:'전북 무주군 설천면 삼공리 산 60-5',phone:'063-322-3173',facility:/화장실\s*\d+\s*동/},

@@ -9,7 +9,7 @@ import { analyzeTravelRequest,parseRequestAnalysis } from './request-analysis.mj
 import { makeCandidatePhotos, regionalPhotoAssets } from './candidate-photos.mjs';
 import { makePlanner,planTime } from './planner.mjs';
 import { officialPlace } from './official-travel.mjs';
-import { makeOfficialCamping } from './camping-official.mjs';
+import { makeOfficialCamping, makeCampingDirectory } from './camping-official.mjs';
 import { requestTiming } from './request-timing.mjs';
 import { checkSwap,indoorKinds,makeSwapReview } from './weather-swap.mjs';
 import { placeId,travelModes } from './maps.mjs';
@@ -184,7 +184,7 @@ async function readBody(req) {
 }
 
 export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
-  const suggest=suggestionsWith(weather,ai,backpackingProvider,makeOfficialCamping(),maps);
+  const suggest=suggestionsWith(weather,ai,backpackingProvider,makeOfficialCamping(),maps,makeCampingDirectory());
   const plan=makePlanner(maps,ai,backpackingProvider);
   const swap=makeSwapReview(maps,weather,Date.now,stableSecret);
   return async function route(req,res) {

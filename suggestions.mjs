@@ -42,7 +42,7 @@ const koreanReason = {
   부산:'돼지국밥과 밀면을 즐길 수 있는 도시입니다.',
 };
 
-export function suggestionsWith(weather,request,backpackingProvider,officialCamping,placesProvider) {
+export function suggestionsWith(weather,request,backpackingProvider,officialCamping,placesProvider,campingDirectory) {
   async function suggestOnce(input,signal,timing,retry) {
     const explore=!input.backpacking && !input.analysis?.destination && !/(?:만\s*(?:추천|검색|여행)|only\b)/iu.test(input.preferences ?? '');
     const travelDates=input.start
@@ -233,6 +233,26 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
   return async function suggest(input,signal,timing) {
     const stated=input.preferences?.match(/(?:^|[\s,])([가-힣]{2,24}?)(?:으?로)\s*(?:가고\s*싶|가려고|여행(?:하고|을\s*가고)|떠나고\s*싶)/u)?.[1];
     const destination=(input.analysis?.destination || stated)?.trim();
+    if (input.backpacking && campingDirectory && input.scope!=='overseas') {
+      const excluded=new Set(input.excludeLocationIds ?? []);
+      const rows=await campingDirectory({area:destination,kind:input.backpacking.kind,signal,page:destination?1:1+Math.floor(excluded.size/3)}).catch(()=>[]);
+      signal?.throwIfAborted();
+      const entries=await Promise.all(rows.filter(site=>!excluded.has(site.id) &&
+        (!destination || site.address.includes(destination.replace(/(?:시|군)$/u,''))) &&
+        (input.backpacking.kind==='autocamp'?site.vehicleVerified:site.walkCamping)).map(async site=>{
+        const location={id:site.id,name:site.name,region:site.region,latitude:site.latitude,longitude:site.longitude,timezone:'Asia/Seoul',countryCode:'KR'};
+        const result=await checkBackpacking(null,location,input.lang,input.backpacking,async()=>[site]);
+        const reason=input.backpacking.kind==='autocamp' ?
+          (input.lang==='ko'?'고캠핑에 자동차야영장으로 등록되어 있습니다.':'GoCamping lists this site for drive-in camping.') :
+          (input.lang==='ko'?'고캠핑에 일반야영장으로 등록되어 있습니다. 도보 접근 경로는 별도 확인이 필요합니다.':'GoCamping lists this as a general campsite. Walking access is unverified.');
+        return {location,backpacking:result,reason};
+      }));
+      if (entries.length) {
+        const candidates=entries.filter(item=>item.backpacking.status==='found').slice(0,3);
+        return {candidates,campingNotes:entries.filter(item=>item.backpacking.status!=='found'),incomplete:false,
+          ...(destination?{fixedDestination:true}:{})};
+      }
+    }
     if (destination) {
       const norm=value=>value.normalize('NFKC').trim().toLowerCase().replace(/(?:특별자치시|광역시|특별시|시|군)$/u,'');
       const qualified=destination.match(/^[가-힣]+(?:도|시)\s+([가-힣]+)$/u);
