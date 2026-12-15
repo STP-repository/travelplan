@@ -94,6 +94,7 @@ Object.assign(messages.ko,{
   draftReview:'예상 이동시간과 제공된 영업시간을 확인했습니다. 예약·휴일·입장 조건은 방문 전 확인하세요.',
   draftEmpty:'조건을 확인할 수 있는 장소를 찾지 못했습니다.',draftAdded:'초안을 편집기에 추가했습니다. 확인 후 일정을 저장하세요.',
   draftInvalidSlot:'요청 시간 안에 배치할 수 없는 제안을 제외했습니다.',
+  draftAiFallback:'AI 설계를 불러오지 못해 장소 검색으로 가능한 일정만 구성했습니다. 사용자 조건을 다시 확인해 주세요.',
   draftNoPlace:'선택 지역에서 장소를 확인하지 못했습니다.',draftNoHours:'방문 시간 전체의 영업을 확인하지 못했습니다.',
   draftPlaceError:'장소 조회에 실패했습니다.',draftNoTransfer:'지정한 이동수단의 경로를 확인하지 못했거나 이동할 시간이 부족합니다.',
   draftActivityConflict:'요리·휴식 등 계획한 활동이 다른 일정이나 가능 시간과 충돌했습니다.',
@@ -110,6 +111,7 @@ Object.assign(messages.en,{
   draftReview:'Travel estimates and published opening hours were checked. Confirm reservations, holiday hours and entry requirements before visiting.',
   draftEmpty:'No stops could be checked against these conditions.',draftAdded:'The draft is in the editor. Review it and save the itinerary.',
   draftInvalidSlot:'A suggested stop fell outside your timing constraints and was skipped.',
+  draftAiFallback:'AI planning was unavailable. Review your requirements against the partial itinerary built from place search.',
   draftNoPlace:'No place could be confirmed in the selected area.',draftNoHours:'Opening hours could not be confirmed for the full visit.',
   draftPlaceError:'The place lookup failed.',draftNoTransfer:'The route could not be confirmed for this mode, or there was not enough time.',
   draftActivityConflict:'A planned activity conflicted with another activity or with the available time.',
@@ -1431,12 +1433,16 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
         const previewPrev=mapPreviewStops[previewIndex-1];
         if(previewIndex>0&&previewPrev?.date===stop.date&&previewPrev.placeId===prev.placeId)route=stop.transfer;
       }
-      if(!routeCoordinates(route)&&prev.placeId&&stop.placeId&&prev.placeId!==stop.placeId&&mode){
-        const key=JSON.stringify([prev.placeId,stop.placeId,mode,lang]);
+      if(!routeCoordinates(route)&&mode&&(prev.latitude!==stop.latitude||prev.longitude!==stop.longitude)){
+        const args=prev.placeId&&stop.placeId&&prev.placeId!==stop.placeId
+          ? {origin:prev.placeId,destination:stop.placeId}
+          : {origin_latitude:prev.latitude,origin_longitude:prev.longitude,
+            destination_latitude:stop.latitude,destination_longitude:stop.longitude};
+        const key=JSON.stringify([args,mode,lang]);
         try{
           if(mapRouteCache.has(key))route=mapRouteCache.get(key);
           else {
-            route=await provider('maps/route',{origin:prev.placeId,destination:stop.placeId,mode,lang},controller.signal,undefined,22000);
+            route=await provider('maps/route',{...args,mode,lang},controller.signal,undefined,22000);
             if(routeCoordinates(route)){if(mapRouteCache.size>=150)mapRouteCache.delete(mapRouteCache.keys().next().value);mapRouteCache.set(key,route);}
           }
         }catch{route=null;}
@@ -2106,7 +2112,9 @@ const stopRowsForDate=date=>[...entries.children].filter(row=>row.querySelector(
 function occupiedForDate(date) {
   const stops=stopRowsForDate(date).map(row=>{
     const value=field=>row.querySelector('[data-field="'+field+'"]').value;
-    return {time:value('time'),endTime:value('endTime'),...(row.dataset.placeId?{placeId:row.dataset.placeId}:{})};
+    return {time:value('time'),endTime:value('endTime'),...(row.dataset.placeId?{placeId:row.dataset.placeId}:{}),
+      ...(row.dataset.latitude!==undefined && row.dataset.longitude!==undefined
+        ? {latitude:Number(row.dataset.latitude),longitude:Number(row.dataset.longitude)} : {})};
   }).sort((a,b)=>a.time.localeCompare(b.time));
   if (stops.some(stop=>!stop.time)) return;
   return stops.map((stop,index)=>({

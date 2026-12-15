@@ -6,7 +6,7 @@ const rules={
   korean_restaurant:/한식|korean (?:food|cuisine)/iu,
   japanese_restaurant:/일식|japanese (?:food|cuisine)/iu,
   chinese_restaurant:/중식|chinese (?:food|cuisine)/iu,
-  sashimi_restaurant:/(?:^|\s)회(?:를|와|랑|가|\s|$)|횟집|sashimi/iu,
+  sashimi_restaurant:/(?:^|[^가-힣])회(?=를|와|랑|가|[^가-힣]|$)|횟집|sashimi/iu,
   sushi_restaurant:/초밥|sushi/iu,
   seafood_restaurant:/해산물|seafood/iu,
   bbq:/고기|바비큐|고깃집|\b(?:bbq|barbecue)\b/iu,
@@ -37,12 +37,34 @@ export function summarizeTravelPatterns(preferences) {
 
 export function recommendationPurpose({styles=[],analysis,preferences='',backpacking,selectedFoods}={}) {
   const selected=Array.isArray(styles)?styles.map(style=>stylePurpose.get(style)).filter(Boolean):[];
-  const text=analysis?analysis.food ?? '':preferences;
+  const positive=new Set();
+  const negative=new Set();
+  for (const clause of [preferences,analysis?.food ?? ''].join('\n').split(/[.!?;\n]|(?:하지만|대신|\bbut\b)/iu)) {
+    const exclusion=/(?:제외|빼고|빼줘|먹지\s*않|먹기\s*싫|못\s*먹|피해\s*줘|금지|\b(?:no|without|exclude|avoid)\b)/giu;
+    let start=0;
+    for (const match of clause.matchAll(exclusion)) {
+      const prefix=/^(?:no|without|exclude|avoid)$/iu.test(match[0]);
+      const trailing=clause.slice(match.index+match[0].length);
+      const adjacent=prefix?trailing.split(/[,，]/u)[0]:clause.slice(start,match.index).split(/[,，]/u).at(-1);
+      for (const [type,rule] of Object.entries(rules)) if (rule.test(adjacent)) negative.add(type);
+      start=match.index+match[0].length;
+    }
+    for (const [type,rule] of Object.entries(rules)) if (rule.test(clause)) positive.add(type);
+  }
+  for (const [type,rule] of Object.entries(rules)) if (rule.test(analysis?.excluded ?? '')) negative.add(type);
+  const excludedFoodTypes=[...negative];
+  if (negative.has('seafood_restaurant')) excludedFoodTypes.push('sashimi_restaurant');
   const explicit=parseRecommendationFoods(selectedFoods);
-  const foodTypes=explicit?.length ? explicit : Object.entries(rules).filter(([,rule])=>rule.test(text)).map(([type])=>type);
-  if ((foodTypes.length || analysis?.food?.trim()) && !selected.includes('food')) selected.push('food');
+  const foodTypes=(explicit?.length?explicit:[...positive]).filter(type=>!excludedFoodTypes.includes(type));
+  if (foodTypes.length && !selected.includes('food')) selected.push('food');
   const purposes=[...new Set(selected)];
-  return {primary:backpacking?'backpacking':purposes[0] ?? 'automatic',secondary:backpacking?purposes:purposes.slice(1),foodTypes};
+  return {primary:backpacking?'backpacking':purposes[0] ?? 'automatic',secondary:backpacking?purposes:purposes.slice(1),foodTypes,
+    ...(excludedFoodTypes.length?{excludedFoodTypes:[...new Set(excludedFoodTypes)]}:{})};
+}
+
+export function matchesExcludedCuisine(place,excludedFoodTypes=[]) {
+  return excludedFoodTypes.some(type=>(place.types ?? []).includes(type) ||
+    rules[type]?.test([place.name,place.cuisine].flat().filter(Boolean).join(' ')));
 }
 
 export async function verifyPurposePlaces(provider,location,lang,purpose) {
@@ -71,7 +93,8 @@ export async function verifyPurposePlaces(provider,location,lang,purpose) {
         const nearby=Number.isFinite(row.latitude) && Number.isFinite(row.longitude) &&
           Math.hypot(row.latitude-location.latitude,(row.longitude-location.longitude)*Math.cos(location.latitude*Math.PI/180))<0.17;
         const foodVenue=types.some(item=>['restaurant','cafe','bakery','bbq'].includes(item) || item.endsWith('_restaurant'));
-        if (!valid || !nearby || !row.id || !row.name || (group==='sightseeing' && foodVenue)) continue;
+        if (!valid || !nearby || !row.id || !row.name || (group==='sightseeing' && foodVenue) ||
+            (group==='food' && matchesExcludedCuisine(row,purpose.excludedFoodTypes))) continue;
         if (found.has(row.id)) continue;
         found.set(row.id,{id:row.id,name:row.name,type,source:row.source});
         matches++;
@@ -82,6 +105,7 @@ export async function verifyPurposePlaces(provider,location,lang,purpose) {
     if (!found.size && group==='food') {
       for (const type of targets) {
         for (const place of officialPlanningMatches(location,lang,'',type)) {
+          if (matchesExcludedCuisine(place,purpose.excludedFoodTypes)) continue;
           found.set(place.id,{id:place.id,name:place.name,type,source:place.source});
         }
       }

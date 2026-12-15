@@ -313,12 +313,18 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
    },
    resolve,
    async route(from,to,mode,lang){
-     const profile=profiles[mode];
-     if(!profile)return null;
+     if(!profiles[mode])return null;
      const providerIds=[from,to].filter(isOsmId);
      const resolvedPlaces=providerIds.length ? await resolve(providerIds,lang) : [];
      const resolved=new Map(providerIds.map((id,index)=>[id,resolvedPlaces[index]]));
      const [a,b]=[from,to].map(id=>resolved.get(id) ?? officialPlace(id,lang));
+     return routePoints(a,b,mode);
+   },
+   routePoints,
+ };
+ async function routePoints(a,b,mode){
+     const profile=profiles[mode];
+     if(!profile)return null;
      if(![a,b].every(place=>coordinate(place?.latitude,90)&&coordinate(place?.longitude,180)))return null;
      if(queued>=4)throw fault(429,'mapsBusy');
      const at=Math.max(clock(),nextRoute);
@@ -335,6 +341,5 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
        const geometry=info.geometry?.type==='LineString'&&Array.isArray(info.geometry.coordinates)&&info.geometry.coordinates.length>=2?info.geometry:null;
        return {distanceMeters:Math.round(info.distance),seconds:info.duration,travelMode:mode,sourceKind:'osm',warnings:[],...(geometry?{geometry}:{})};
      }finally{queued--;}
-   },
- };
+ }
 }

@@ -1,7 +1,7 @@
 import { fault } from './faults.mjs';
 import { officialPlace,officialPlanningMatches,officialPlanningNames } from './official-travel.mjs';
 import { activities, choicesForSlot, dayStyles, meals, nutrition, scheduledChoices, slotNames } from './public/day-preferences.js';
-import { recommendationPurpose } from './recommendation-purpose.mjs';
+import { matchesExcludedCuisine,recommendationPurpose } from './recommendation-purpose.mjs';
 
 const foodTypes=new Set(['restaurant','meal_takeaway','fast_food_restaurant','cafe','food_court',...Object.keys(nutrition)]);
 const activityTypes=new Set(['attraction','tourist_attraction','national_park','amusement_park','zoo',...Object.keys(activities).filter(type=>type!=='cafe')]);
@@ -129,7 +129,8 @@ const recoverySchema={type:'object',additionalProperties:false,required:['search
 
 export function makePlanner(maps,request,openMaps=maps) {
   return async function plan(input,signal,timing) {
-    const {location,date,first,last,preferences,limit,mode,lang,exclude,profile}=input;
+    const {location,date,first,last,preferences:datePreferences,globalPreferences='',limit,mode,lang,exclude,profile}=input;
+    const preferences=[...new Set([globalPreferences.trim(),datePreferences.trim()].filter(Boolean))].join('\n');
     const occupied=(input.occupied ?? []).toSorted((a,b)=>a.time.localeCompare(b.time));
     const available=[];
     let cursor=first;
@@ -140,7 +141,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     if (cursor<last) available.push({first:cursor,last});
     if (!available.length) return {visits:[],warnings:[{key:'draftNoGap'}]};
-    const rules=rulesForProfile(profile);
+    let rules=rulesForProfile(profile);
     const purposeInfo=recommendationPurpose({styles:input.styles,preferences,selectedFoods:input.foodTypes});
     const mealTypes=purposeInfo.foodTypes;
     const journey=input.journey;
@@ -173,12 +174,16 @@ export function makePlanner(maps,request,openMaps=maps) {
         slot,choice:rule.choices[0],time:rule.first,endTime:rule.last,query:choicesForSlot(slot)[rule.choices[0]][1],
       })).sort((a,b)=>a.time.localeCompare(b.time)) : null;
     const aiStarted=performance.now();
+    let aiUnavailable=false;
     const proposed=programRows?{visits:programRows}:await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
-      destination:location.name,date,first,last,preferences,maxVisits:effectiveLimit,mode,language:lang,
+      destination:location.name,date,first,last,maxVisits:effectiveLimit,mode,language:lang,
+      ...(globalPreferences.trim() && datePreferences.trim() && globalPreferences.trim()!==datePreferences.trim()
+        ? {tripRequirements:globalPreferences,dayPreferences:datePreferences} : {preferences}),
       ...(journey?{journey,travelPhase}:{}),
       ...(phasePlan?{phasePlan}:{}),
       ...(input.styles?.length?{selectedTravelStyles:input.styles,primaryPurpose,secondaryPurposes:purposeInfo.secondary}:{}),
       ...(mealTypes.length?{mealTypes}:{}),
+      ...(purposeInfo.excludedFoodTypes?.length?{excludedMealTypes:purposeInfo.excludedFoodTypes}:{}),
       ...(occupied.length?{availableWindows:available,reservedWindows:occupied.map(({time,endTime})=>({time,endTime}))}:{}),
       ...(verifiedNames.length?{knownPublicPlaces:verifiedNames}:{}),
       ...(usedNames.size?{excludeNames:[...usedNames]}:{}),
@@ -191,6 +196,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       'For a normal day, include at least one plausible visit query. This is a query proposal, not a claim that the place or its hours are verified.',
       'When it fits the travel request, prefer an exact name from knownPublicPlaces for a sightseeing or outdoor slot; do not override the user conditions.',
       'Avoid places in excludeNames across dates.',
+      'Apply tripRequirements throughout the trip. Use dayPreferences to customize that date without overriding required or excluded conditions. Never propose excludedMealTypes.',
       'Each visit must include a local 24-hour time, endTime and a short searchable place query or a known venue name.',
       'When availableWindows is provided, each new visit and its full duration must fit inside one available window. Never move or duplicate existing visits.',
       'For sightseeing slots, prefer a verified name from knownPublicPlaces or use a short relevant category. Do not invent names.',
@@ -218,10 +224,29 @@ export function makePlanner(maps,request,openMaps=maps) {
       'Do not return rest or transport as visit queries.',
       ...(rules ? ['Return at most one visit per slot. Exclude skip, free and transit slots. Respect every provided window and do not use the time reserved for non-visits.',
         'For a selected slot return one of its supplied place type IDs as choice. For auto slots return an empty choice. Place selected activities before discretionary meals.'] : []),
-    ].join(' ')});
+    ].join(' ')}).catch(error=>{
+      if (signal?.aborted || ![429,502,503,504].includes(error?.status)) throw error;
+      aiUnavailable=true;
+      return {visits:[]};
+    });
     timing?.mark(programRows?'draft_program':'draft_ai',aiStarted);
     if (!Array.isArray(proposed?.visits) || proposed.visits.length>effectiveLimit) throw fault(502,'aiError');
     const warnings=[];
+    if (aiUnavailable) {
+      rules ??=rulesForProfile({slots:{}});
+      const fallback=primaryPurpose==='food'?{morning:'market',afternoon:'park'}:
+        primaryPurpose==='rest'?{morning:'park'}:
+        primaryPurpose==='autocamp'?{}:
+        primaryPurpose==='backpacking'?{morning:'hiking_area'}:
+        {morning:'tourist_attraction',afternoon:'park'};
+      for (const [slot,rule] of Object.entries(rules)) {
+        const choice=rule.kind==='select' && rule.choices.length===1?rule.choices[0]:fallback[slot];
+        if (choice && (rule.kind==='select' || rule.kind==='auto') && choicesForSlot(slot)[choice]) {
+          rules[slot]={...rule,kind:'select',choices:[choice],planned:true};
+        }
+      }
+      warnings.push({key:'draftAiFallback'});
+    }
     const routeSupported=maps.supportsTravelMode?.(mode)!==false;
     if (!routeSupported) warnings.push({key:'draftNoTransfer'});
     const accessSearch=mode==='TRANSIT' && journey && date===journey.start && openMaps.transitAccess
@@ -309,13 +334,13 @@ export function makePlanner(maps,request,openMaps=maps) {
       })));
     }
     const excluded=new Set([...exclude,...occupied.map(stop=>stop.placeId)]);
+    const eligible=place=>!excluded.has(place.id) && !matchesExcludedCuisine(place,purposeInfo.excludedFoodTypes);
     const gaps=slots.flatMap((slot,index)=>{
       const result=matches[index];
-      if (official[index].some(place=>!excluded.has(place.id)) || result.reason?.code==='mapsBusy' ||
-          result.value?.some?.(place=>!excluded.has(place.id))) return [];
+      if (official[index].some(eligible) || result.reason?.code==='mapsBusy' || result.value?.some?.(eligible)) return [];
       return [{index,query:slot.query,type:slot.type ?? '',failure:result.status==='rejected'?'provider_error':'no_new_places'}];
     });
-    if (gaps.length && !signal?.aborted && !programRows) {
+    if (gaps.length && !signal?.aborted && !programRows && !aiUnavailable) {
       const deadline=AbortSignal.timeout(7500);
       const recoverySignal=signal?AbortSignal.any([signal,deadline]):deadline;
       const tools=['place_search',...(maps.recommendationSearch?['typed_search']:[]),...(openMaps!==maps?['open_map']:[])];
@@ -350,6 +375,9 @@ export function makePlanner(maps,request,openMaps=maps) {
     const unverified=[];
     const used=new Set([...exclude,...occupied.map(stop=>stop.placeId).filter(Boolean)]);
     const usedMealTypes=new Set();
+    const hasPoint=place=>Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude);
+    const canRoute=(a,b)=>Boolean(a?.id && b?.id) || Boolean(openMaps.routePoints && hasPoint(a) && hasPoint(b));
+    const routeBetween=(a,b)=>a.id && b.id?maps.route(a.id,b.id,mode,lang):openMaps.routePoints(a,b,mode);
     const town=normalize(location.name);
 
     for (const [index,slot] of slots.entries()) {
@@ -372,7 +400,8 @@ export function makePlanner(maps,request,openMaps=maps) {
         const expected=slot.type==='restaurant'?types.some(type=>foodTypes.has(type)):
           isMarketSlot?(types.includes('market')||types.includes('night_market')||types.includes(slot.type)):
           slot.type?types.includes(slot.type):!slot.slot || types.some(type=>activityTypes.has(type));
-        return !used.has(place.id) && expected && (place.nearby || place.localities?.some(name=>normalize(name)===town));
+        return !used.has(place.id) && expected && !matchesExcludedCuisine(place,purposeInfo.excludedFoodTypes) &&
+          (place.nearby || place.localities?.some(name=>normalize(name)===town));
       });
       const verified=candidates.map(place=>({place,hours:openingStatus(place,date,minute(slot.time),minute(slot.endTime),today)}))
         .filter(candidate=>candidate.hours);
@@ -382,10 +411,16 @@ export function makePlanner(maps,request,openMaps=maps) {
           place.current.every(period=>datedPoint(period?.open)!==null && datedPoint(period?.close)!==null)))
         .map(place=>({place,hours:'unknown'}));
       const cuisine=place=>place.types?.find(type=>type.endsWith('_restaurant') && type!=='fast_food_restaurant');
-      if (meals.includes(slot.slot) && slot.type==='restaurant') {
-        const rank=place=>cuisine(place)?Number(usedMealTypes.has(cuisine(place)))*2:1;
-        choices.sort((a,b)=>rank(a.place)-rank(b.place));
-      }
+      const recent=input.recentPlaces ?? [];
+      const rank=place=>{
+        const repeated=recent.some(old=>old.id===place.id || (
+          normalize(old.name)===normalize(place.name) &&
+          Math.hypot(old.latitude-place.latitude,old.longitude-place.longitude)<0.001));
+        const meal=meals.includes(slot.slot) && slot.type==='restaurant';
+        const kind=cuisine(place);
+        return Number(repeated)*3+(meal?(kind?Number(usedMealTypes.has(kind))*2:1):0);
+      };
+      if (!slot.protection) choices.sort((a,b)=>rank(a.place)-rank(b.place));
       if (!choices.length) {
         issue(candidates.length?'draftNoHours':'draftNoPlace');
         continue;
@@ -395,7 +430,8 @@ export function makePlanner(maps,request,openMaps=maps) {
       const earlier=occupied.filter(stop=>stop.endTime<=slot.time).sort((a,b)=>a.endTime.localeCompare(b.endTime)).at(-1);
       const later=occupied.find(stop=>stop.time>=slot.endTime);
       const previous=earlier && (!previousDraft || earlier.endTime>=previousDraft.endTime)
-        ? {endTime:earlier.endTime,place:{id:earlier.placeId}} : previousDraft;
+        ? {endTime:earlier.endTime,place:{...earlier,id:earlier.placeId}} : previousDraft;
+      const nextPlace=later?{...later,id:later.placeId}:null;
       let selected;
       let transfer;
       let routeNetworkError=false;
@@ -405,10 +441,11 @@ export function makePlanner(maps,request,openMaps=maps) {
         if (!routeSupported) { selected=choice;break; }
         const routeStarted=performance.now();
         try {
-          transfer=previous?.place.id ? await maps.route(previous.place.id,choice.place.id,mode,lang) : null;
-          if (previous?.place.id && (!transfer || transfer.seconds>60*(minute(slot.time)-minute(previous.endTime)))) { routeExplicitFail=true; continue; }
-          if (later?.placeId) {
-            const onward=await maps.route(choice.place.id,later.placeId,mode,lang);
+          const hasPreviousRoute=canRoute(previous?.place,choice.place);
+          transfer=hasPreviousRoute ? await routeBetween(previous.place,choice.place) : null;
+          if (hasPreviousRoute && (!transfer || transfer.seconds>60*(minute(slot.time)-minute(previous.endTime)))) { routeExplicitFail=true; continue; }
+          if (canRoute(choice.place,nextPlace)) {
+            const onward=await routeBetween(choice.place,nextPlace);
             if (!onward || onward.seconds>60*(minute(later.time)-minute(slot.endTime))) { routeExplicitFail=true; continue; }
           }
           selected=choice;
@@ -434,7 +471,8 @@ export function makePlanner(maps,request,openMaps=maps) {
       }
       used.add(selected.place.id);
       if (meals.includes(slot.slot) && cuisine(selected.place)) usedMealTypes.add(cuisine(selected.place));
-      if ((earlier && !earlier.placeId && previous?.endTime===earlier.endTime) || (later && !later.placeId)) {
+      if ((earlier && previous?.endTime===earlier.endTime && !canRoute(previous.place,selected.place)) ||
+          (later && !canRoute(selected.place,nextPlace))) {
         issue('draftExistingTransferUnknown');
       }
       const {localities,regular,current,types,nearby,...place}=selected.place;

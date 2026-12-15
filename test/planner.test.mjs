@@ -18,6 +18,24 @@ test('fully specified time windows use place and hours validation without AI',as
  assert.deepEqual(result.visits.map(visit=>[visit.place.id,visit.time,visit.endTime,visit.protection]),[['museum','10:00','11:00','fixed']]);
 });
 
+test('a daily preference preserves trip-wide exclusions when planning and selecting a meal',async()=>{
+ const engine=makePlanner({planningSearch:async()=>[
+   venue('seafood',{types:['restaurant','seafood_restaurant']}),
+   venue('bbq',{types:['restaurant','bbq']}),
+   venue('sashimi',{types:['restaurant','sashimi_restaurant']}),
+   venue('korean',{types:['restaurant','korean_restaurant']}),
+ ]},async({input:args})=>{
+   assert.equal(args.tripRequirements,'회 제외, 고기 제외, 해산물 제외');
+   assert.equal(args.dayPreferences,'한식 점심');
+   assert.deepEqual(args.mealTypes,['korean_restaurant']);
+   assert.deepEqual(args.excludedMealTypes,['sashimi_restaurant','bbq','seafood_restaurant']);
+   return {visits:[{slot:'lunch',choice:'',time:'12:00',endTime:'13:00',query:'restaurant'}]};
+ });
+ const result=await engine({...input,preferences:'한식 점심',globalPreferences:'회 제외, 고기 제외, 해산물 제외',
+   foodTypes:['sashimi_restaurant','korean_restaurant'],profile:{style:'',slots:{}}});
+ assert.deepEqual(result.visits.map(visit=>visit.place.id),['korean']);
+});
+
 test('Pyeongchang December 31 camping uses the trip design for shopping and cooking without forcing every meal',async()=>{
  const location={name:'평창 야영지',timezone:'Asia/Seoul',latitude:37.4,longitude:128.4};
  const journey={start:'2026-12-31',end:'2027-01-01',kind:'autocamp',origin:'서울'};
@@ -55,6 +73,63 @@ test('mixed food, sightseeing and rest recover real activities when the model pr
  const result=await engine(day);
  assert.deepEqual(requested.sort(),['park','restaurant','tourist_attraction']);
  assert.deepEqual(result.visits.map(visit=>visit.slot),['morning','lunch','afternoon']);
+});
+
+test('the same Paris date gets different activity searches for food, sightseeing and rest',async()=>{
+ const activityTypes=[];
+ const engine=makePlanner({
+   planningSearch:async(_query,_location,_lang,type)=>[venue(type,{types:[type]})],
+   route:async()=>({seconds:0,distanceMeters:0}),
+ },async()=>({visits:[{slot:'lunch',choice:'',time:'12:00',endTime:'13:00',query:'restaurant'}]}));
+ for (const style of ['food','sightseeing','rest']) {
+   const result=await engine({...input,preferences:'',styles:[style],profile:{style:'',slots:{}}});
+   activityTypes.push(result.visits.map(visit=>visit.place.id));
+ }
+ assert.deepEqual(activityTypes,[['restaurant'],['tourist_attraction','restaurant'],['park','restaurant']]);
+});
+
+test('a rate-limited AI still produces a partial itinerary from the place provider',async()=>{
+ let calls=0;
+ const engine=makePlanner({
+   planningSearch:async(_query,_location,_lang,type)=>[venue(type,{types:[type]})],
+   route:async()=>({seconds:60,distanceMeters:100}),
+ },async()=>{calls++;throw Object.assign(new Error('busy'),{status:429});});
+ const result=await engine({...input,styles:['sightseeing'],profile:{style:'',slots:{}}});
+ assert.equal(calls,1);
+ assert.ok(result.visits.some(visit=>visit.place.id==='tourist_attraction'));
+ assert.ok(result.warnings.some(warning=>warning.key==='draftAiFallback'));
+});
+
+test('five new drafts use different eligible candidates while past places remain usable',async()=>{
+ const candidates=Array.from({length:5},(_,i)=>venue('restaurant_'+i,{types:['restaurant']}));
+ const engine=makePlanner({planningSearch:async()=>candidates},async()=>({
+   visits:[{slot:'lunch',choice:'',time:'12:00',endTime:'13:00',query:'restaurant'}],
+ }));
+ const recentPlaces=[];
+ for (let i=0;i<5;i++) {
+   const result=await engine({...input,recentPlaces,profile:{style:'',slots:{}}});
+   recentPlaces.push(result.visits[0].place);
+ }
+ assert.equal(new Set(recentPlaces.map(place=>place.id)).size,5);
+ const result=await engine({...input,recentPlaces,profile:{style:'',slots:{}}});
+ assert.equal(result.visits.length,1);
+});
+
+test('a fixed campsite with coordinates constrains the next visit without a place ID',async()=>{
+ const campsite={time:'09:00',endTime:'10:00',latitude:48.84,longitude:2.32};
+ const place=venue('museum',{types:['museum'],latitude:48.86,longitude:2.36});
+ const plan=makePlanner({
+   planningSearch:async()=>[place],
+   routePoints:async(from,to,mode)=>{
+     assert.equal(from.latitude,campsite.latitude);
+     assert.equal(to.longitude,place.longitude);
+     assert.equal(mode,'WALK');
+     return {seconds:1800};
+   },
+ },async()=>({visits:[{time:'10:00',endTime:'11:00',query:'museum'}]}));
+ const result=await plan({...input,occupied:[campsite]});
+ assert.deepEqual(result.visits,[]);
+ assert.ok(result.warnings.some(warning=>warning.key==='draftNoTransfer'));
 });
 
 test('the model selects an available backup search after an actual provider error',async()=>{

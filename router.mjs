@@ -349,11 +349,12 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
       }
       if (req.method === 'POST' && pathname === '/api/draft') {
         const body=await readBody(req);
-        const {location,first,last,preferences,limit,mode,lang,exclude}=body;
+        const {location,first,last,preferences,globalPreferences='',limit,mode,lang,exclude}=body;
         if (!body.date || !date(body.date) || !planTime(first) || !planTime(last) || first>=last ||
             !string(location?.name,120) || !coordinate(location.latitude,90) || !coordinate(location.longitude,180) ||
             !validZone(location.timezone) || !travelModes.includes(mode) || !['ko','en'].includes(lang) ||
-            typeof preferences!=='string' || preferences.length>1200 || !Number.isInteger(limit) || limit<1 || limit>5 ||
+            typeof preferences!=='string' || preferences.length>1200 || typeof globalPreferences!=='string' || globalPreferences.length>1200 ||
+            !Number.isInteger(limit) || limit<1 || limit>5 ||
             !Array.isArray(exclude) || exclude.length>2000 || exclude.some(value=>!placeId(value))) throw fault(400,'draftInput');
         const today=new Intl.DateTimeFormat('sv-SE',{timeZone:location.timezone}).format(new Date());
         if (body.date<today) throw fault(400,'draftInput');
@@ -363,6 +364,10 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const styles=body.styles ?? [];
         if (!Array.isArray(styles) || styles.length>10 || styles.some(style=>!['food','rest','sightseeing','balance','scenery','history','experience','shopping','photo','festival'].includes(style))) throw fault(400,'draftInput');
         const journey=body.journey;
+        const recentPlaces=body.recentPlaces ?? [];
+        if (!Array.isArray(recentPlaces) || recentPlaces.length>60 || recentPlaces.some(place=>!placeId(place?.id) || !string(place.name,200) ||
+          (place.latitude!==undefined && !coordinate(place.latitude,90)) ||
+          (place.longitude!==undefined && !coordinate(place.longitude,180)))) throw fault(400,'draftInput');
         const design=body.design===undefined?undefined:parseJourneyDesign(body.design);
         if (design===null) throw fault(400,'draftInput');
         if (journey!==undefined && (!journey || !date(journey.start) || !date(journey.end) || journey.start>body.date || journey.end<body.date ||
@@ -370,6 +375,7 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const occupied=body.occupied ?? [];
         if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
           !(planTime(stop.endTime) || stop.endTime==='24:00') || stop.time>=stop.endTime ||
+          ((stop.latitude!==undefined || stop.longitude!==undefined) && (!coordinate(stop.latitude,90) || !coordinate(stop.longitude,180))) ||
           (stop.placeId!==undefined && !placeId(stop.placeId)))) throw fault(400,'draftInput');
         if (body.profile!==undefined && (!profile || profile.date!==body.date || profile.first!==first ||
             profile.last!==last || profile.mode!==mode || profile.limit!==limit ||
@@ -379,7 +385,7 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design},controller.signal,timing);
+          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }
@@ -481,8 +487,17 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const destination = searchParams.get('destination');
         const mode = searchParams.get('mode');
         const lang = searchParams.get('lang');
-        if (!placeId(origin) || !placeId(destination) || origin === destination ||
-            !travelModes.includes(mode) || !['ko','en'].includes(lang)) throw fault(400,'invalid');
+        if (!travelModes.includes(mode) || !['ko','en'].includes(lang)) throw fault(400,'invalid');
+        if (origin===null && destination===null) {
+          const points=['origin','destination'].map(prefix=>Object.fromEntries(['latitude','longitude'].map((axis,index)=>{
+            const raw=searchParams.get(prefix+'_'+axis);
+            const value=raw?.trim()?Number(raw):NaN;
+            if (!coordinate(value,index===0?90:180)) throw fault(400,'invalid');
+            return [axis,value];
+          })));
+          return send(200,await (backpackingProvider ?? maps).routePoints?.(...points,mode) ?? null);
+        }
+        if (!placeId(origin) || !placeId(destination) || origin === destination) throw fault(400,'invalid');
         return send(200,await maps.route(origin,destination,mode,lang));
       }
       if (req.method === 'GET' && pathname === '/api/destinations') {

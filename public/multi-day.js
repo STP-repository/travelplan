@@ -476,10 +476,17 @@ export function initMultiDay(ui) {
     try {
       const origin=ui.getOrigin?.();
       const journey={start:valid.a,end:valid.b,kind:journeyKind,...(origin?{origin}:{})};
+      const historyKey=JSON.stringify([location.latitude,location.longitude,journey.start,journey.end]);
+      let recentPlaces=[];
+      try {
+        const saved=JSON.parse(sessionStorage.getItem('dh-recent-draft'));
+        if (saved?.key===historyKey && Array.isArray(saved.places)) recentPlaces=saved.places;
+      } catch {}
+      const generatedPlaces=[];
       const tripPreferences=ui.getGlobalPreferences?.() ?? '';
       const designInput={
         ...journey,destination:location.name,mode:profile(days[0]).mode,lang:getLang(),
-        preferences:[profile(days[0]).preferences || tripPreferences,(ui.getTravelStyles?.() ?? []).join(', ')].filter(Boolean).join('\n').slice(0,1200),
+        preferences:tripPreferences,
         context:ui.getJourneyContext?.() ?? {},
       };
       const fullyScheduled=valid.a===valid.b && !designInput.preferences && !origin && journey.kind==='general' &&
@@ -516,18 +523,19 @@ export function initMultiDay(ui) {
           .flatMap(([,entry])=>entry.result?.visits.map(visit=>visit.place.id) ?? [])])];
         try {
           const {first,last,preferences,mode,limit}=day;
-          const globalPrefs=ui.getGlobalPreferences ? ui.getGlobalPreferences() : '';
-          const effectivePrefs=preferences.trim() || globalPrefs;
           const foodTypes=ui.getFoodTypes?.() ?? [];
           const styles=ui.getTravelStyles?.() ?? [];
           const phase=summary?.days?.find(day=>day.date===date) ?? summary?.[date===journey.start?'outbound':date===journey.end?'return':'stay'];
-          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences:effectivePrefs,mode,limit,
+          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences,globalPreferences:tripPreferences,mode,limit,recentPlaces,
             profile:day,lang:getLang(),exclude:used,journey,...(summary?{design:summary}:{}),...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
           if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,phase,designUnavailable:!fullyScheduled&&!summary,
             occupiedSignature:occupied?JSON.stringify(occupied):undefined});
+          if (!signalController.signal.aborted) generatedPlaces.push(...result.visits.map(({place})=>({
+            id:place.id,name:place.name.slice(0,200),latitude:place.latitude,longitude:place.longitude,
+          })));
         } catch(error) {
           if (!signalController.signal.aborted) previews.set(date,{error:error.message});
-          if (['aiBusy','mapsBusy','aiSetup','mapsSetup','freeAiSetup'].includes(error.message)) break;
+          if (['aiSetup','mapsSetup','freeAiSetup'].includes(error.message)) break;
         } finally {
           renderPreviews();
           if (!firstResult && previews.get(date)?.result?.visits.length) {
@@ -535,6 +543,10 @@ export function initMultiDay(ui) {
             performance.measure('travel-itinerary-first-result',{start:requestStarted,end:performance.now()});
           }
         }
+      }
+      if (generatedPlaces.length) {
+        const places=[...new Map([...recentPlaces,...generatedPlaces].reverse().map(place=>[place.id,place])).values()].slice(0,60);
+        try {sessionStorage.setItem('dh-recent-draft',JSON.stringify({key:historyKey,places}));} catch {}
       }
       const confirmed=[...previews.values()].some(entry=>entry.result?.visits.length);
       message(signalController.signal.aborted?'multiCancelled':confirmed?'multiReview':'multiNoVerified');

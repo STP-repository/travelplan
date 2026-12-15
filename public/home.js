@@ -1309,8 +1309,12 @@ function applyLang() {
   for (const [id,key] of [['title','Title'],['enabled-label','Enabled'],['focus-label','Focus'],['transport-label','Transport'],['toilet-label','Toilet']]) {
     byId('backpack-'+id).textContent=t('backpack'+key);
   }
-  for (const [id,keys] of [['focus',['Any','Camp','Island']],['transport',['AllRoutes','Transit','Drive']]]) {
-    [...byId('backpack-'+id).options].forEach((option,index)=>{option.textContent=t('backpack'+keys[index]);});
+  for (const [id,keys] of [['focus',{any:'Any',camp_site:'Camp',island:'Island'}],['transport',{any:'AllRoutes',transit:'Transit',driving:'Drive'}]]) {
+    for (const option of byId('backpack-'+id).options) {
+      const key=keys[option.value];
+      if (key) option.textContent=t('backpack'+key);
+      else if (option.value==='mountain') option.textContent=lang==='ko'?'산·트레일 위주':'Mountains and trails';
+    }
   }
   byId('check-label').textContent = t('checkLabel');
   byId('generate-btn').textContent = mode === 2 ? t('btnDirect') : t('btnAI');
