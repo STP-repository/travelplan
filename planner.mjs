@@ -56,6 +56,7 @@ export function parseJourneyDesign(plan) {
 const snackFood=/(?:분식|떡볶이|김밥|붕어빵|bunsik|tteokbokki|gimbap|kimbap)/iu;
 
 const minute = value => Number(value.slice(0,2))*60+Number(value.slice(3));
+const formatPlanTime=value=>`${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}`;
 export const planTime = value => typeof value==='string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
 const dayMinutes=1440;
 const week=7*dayMinutes;
@@ -149,10 +150,18 @@ export function makePlanner(maps,request,openMaps=maps) {
     const travelPhase=journey?(journey.start===journey.end?'day_trip':date===journey.start?'outbound':date===journey.end?'return':'stay'):null;
     const datedPlan=input.design?.days?.find(day=>day.date===date);
     const phasePlan=datedPlan ?? input.design?.[travelPhase==='day_trip'?'outbound':travelPhase];
+    const autoCamp=primaryPurpose==='autocamp' && Boolean(journey);
+    const wantsProvisions=autoCamp && travelPhase==='outbound' &&
+      !/장보기\s*(?:제외|생략|없이|하지)|(?:no|skip)\s+(?:grocery|shopping)/iu.test(preferences);
+    const wantsCooking=autoCamp && ['outbound','stay'].includes(travelPhase) &&
+      !/취사\s*(?:금지|제외|생략|없이)|요리\s*(?:제외|생략|없이|하지)|외식만|(?:no|skip)\s+cooking|eat out only/iu.test(preferences);
+    const wantsOuting=autoCamp && travelPhase==='stay' &&
+      !/관광\s*(?:제외|생략|없이|하지)|캠핑장에만|(?:no|skip)\s+sightseeing/iu.test(preferences);
     const effectiveLimit=limit;
     const purposes=[primaryPurpose,...purposeInfo.secondary];
     const activityNeeds=[...(purposes.includes('sightseeing')?['tourist_attraction']:[]),...(purposes.includes('rest')?['park']:[])];
-    if (phasePlan?.tasks.includes('shopping')) activityNeeds.unshift('food_shop');
+    if (wantsProvisions || (!autoCamp && phasePlan?.tasks.includes('shopping'))) activityNeeds.unshift('food_shop');
+    if (wantsOuting && !activityNeeds.includes('tourist_attraction')) activityNeeds.push('tourist_attraction');
     if (phasePlan?.tasks.includes('sightseeing') && !activityNeeds.includes('tourist_attraction')) activityNeeds.push('tourist_attraction');
     if (rules && activityNeeds.length) {
       for (const slot of ['morning','afternoon','evening']) {
@@ -160,8 +169,13 @@ export function makePlanner(maps,request,openMaps=maps) {
         if (rules[slot].kind==='auto') rules[slot]={...rules[slot],kind:'select',choices:[activityNeeds.shift()],planned:true};
       }
     }
-    const cooking=primaryPurpose==='autocamp' && phasePlan?.blocks?.some(block=>block.kind==='camp_cooking');
-    if (rules && cooking && rules.dinner.kind==='auto' && !phasePlan.tasks.includes('meal')) rules.dinner={...rules.dinner,kind:'skip'};
+    const blocks=[...(datedPlan?.blocks ?? [])];
+    if (wantsCooking && !blocks.some(block=>block.kind==='camp_cooking')) {
+      const start=Math.min(minute('18:00'),minute(last)-45);
+      if (start>=minute(first)) blocks.push({kind:'camp_cooking',start:formatPlanTime(start),minutes:45});
+    }
+    const cooking=primaryPurpose==='autocamp' && (!autoCamp || wantsCooking) && blocks.some(block=>block.kind==='camp_cooking');
+    if (rules && cooking && rules.dinner.kind==='auto' && !phasePlan?.tasks.includes('meal')) rules.dinner={...rules.dinner,kind:'skip'};
     const weekday=new Date(date).getUTCDay();
     const usedNames=new Set(exclude.map(id=>officialPlace(id,lang)?.name).filter(Boolean));
     const verifiedNames=officialPlanningNames(location,lang).filter(name=>!usedNames.has(name));
@@ -298,7 +312,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       lastTime=row.endTime;
     }
     // Recover a planned activity omitted by the model without inventing a venue.
-    const clock=value=>`${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}`;
+    const clock=formatPlanTime;
     for (const [slot,rule] of Object.entries(rules ?? {})) {
       if (draftedSlots.has(slot) || !(rule.planned || (['backpacking','autocamp'].includes(primaryPurpose) && rule.kind==='select' && rule.choices.includes('supermarket')))) continue;
       const discretionary=slots.findLastIndex(row=>meals.includes(row.slot) && rules[row.slot].kind==='auto');
@@ -493,7 +507,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     const activities=[];
     const labels={camp_cooking:['캠핑장 요리 및 식사','Cook and eat at the campsite'],rest:['휴식','Rest'],sleep:['취침 준비','Prepare for sleep']};
-    for (const block of datedPlan?.blocks ?? []) {
+    for (const block of blocks) {
       if ((block.kind==='camp_cooking' && !cooking) || (block.kind==='sleep' && !['autocamp','backpacking'].includes(primaryPurpose))) continue;
       const reserved=[...occupied,...accepted,...activities];
       const fits=time=>{
@@ -509,6 +523,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       }
       activities.push({date,time:clock(adjusted),endTime:clock(adjusted+block.minutes),activityKind:block.kind,
         ...(block.kind==='rest'?{}:{location:location.name}),name:labels[block.kind][lang==='ko'?0:1]});
+      if (block.kind==='camp_cooking' && autoCamp) warnings.push({key:'draftCookingNeedsCheck'});
     }
     timing?.mark('assembly_and_checks',checksStarted);
     const access=await accessSearch;

@@ -100,6 +100,7 @@ Object.assign(messages.ko,{
   draftNoPlace:'선택 지역에서 장소를 확인하지 못했습니다.',draftNoHours:'방문 시간 전체의 영업을 확인하지 못했습니다.',
   draftPlaceError:'장소 조회에 실패했습니다.',draftNoTransfer:'지정한 이동수단의 경로를 확인하지 못했거나 이동할 시간이 부족합니다.',
   draftActivityConflict:'요리·휴식 등 계획한 활동이 다른 일정이나 가능 시간과 충돌했습니다.',
+  draftCookingNeedsCheck:'캠핑 요리는 계획 활동입니다. 캠핑장의 취사 허용 범위와 장비 규정을 확인하세요.',
   datedHours:'해당 날짜의 영업시간에 포함됩니다.',usualHours:'통상 영업시간에 포함됩니다. 휴일에는 달라질 수 있습니다.',
 });
 Object.assign(messages.en,{
@@ -119,6 +120,7 @@ Object.assign(messages.en,{
   draftNoPlace:'No place could be confirmed in the selected area.',draftNoHours:'Opening hours could not be confirmed for the full visit.',
   draftPlaceError:'The place lookup failed.',draftNoTransfer:'The route could not be confirmed for this mode, or there was not enough time.',
   draftActivityConflict:'A planned activity conflicted with another activity or with the available time.',
+  draftCookingNeedsCheck:'Cooking is provisional. Check the campsite’s cooking and equipment rules.',
   datedHours:'Within published opening hours for this date.',usualHours:'Within regular opening hours. Holiday hours may differ.',
 });
 Object.assign(messages.ko,{

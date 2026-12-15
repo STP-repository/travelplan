@@ -36,6 +36,23 @@ test('a daily preference preserves trip-wide exclusions when planning and select
  assert.deepEqual(result.visits.map(visit=>visit.place.id),['korean']);
 });
 
+test('car camping keeps provisions, cooking, and sightseeing when the AI omits them',async()=>{
+ const engine=makePlanner({
+   planningSearch:async(_query,_location,_lang,type)=>[venue(type,{types:[type]})],
+   route:async()=>({seconds:60,distanceMeters:100}),
+ },async()=>({visits:[]}));
+ const journey={kind:'autocamp',start:input.date,end:'2027-05-03'};
+ const camp={...input,preferences:'',last:'20:00',journey,profile:{style:'',slots:{}}};
+ const arrival=await engine(camp);
+ assert.ok(arrival.visits.some(visit=>visit.activityKind==='shopping'));
+ assert.ok(arrival.activities.some(activity=>activity.activityKind==='camp_cooking'));
+ const stay=await engine({...camp,date:'2027-05-02'});
+ assert.ok(stay.visits.some(visit=>visit.activityKind==='sightseeing'));
+ const excluded=await engine({...camp,preferences:'장보기 생략, 취사 금지'});
+ assert.deepEqual(excluded.visits,[]);
+ assert.equal(excluded.activities,undefined);
+});
+
 test('Pyeongchang December 31 camping uses the trip design for shopping and cooking without forcing every meal',async()=>{
  const location={name:'평창 야영지',timezone:'Asia/Seoul',latitude:37.4,longitude:128.4};
  const journey={start:'2026-12-31',end:'2027-01-01',kind:'autocamp',origin:'서울'};
