@@ -30,6 +30,9 @@ const filters={
   camp_site:['tourism','camp_site'],beach:['natural','beach'],zoo:['tourism','zoo'],
   library:['amenity','library'],restaurant:['amenity','restaurant'],supermarket:['shop','supermarket;grocery'],
   food_shop:['shop','supermarket;grocery;convenience;greengrocer'],
+  lodging:['tourism','hotel;hostel;guest_house;apartment;resort;chalet;motel'],
+  hotel:['tourism','hotel'],hostel:['tourism','hostel'],guesthouse:['tourism','guest_house'],
+  resort:['tourism','resort'],pension:['tourism','chalet;guest_house'],
 };
 const aliases={
   '식당':'restaurant','맛집':'restaurant','음식점':'restaurant','레스토랑':'restaurant','밥집':'restaurant',

@@ -356,7 +356,7 @@ export function initMultiDay(ui) {
       else if (entry.occupiedSignature!==undefined) panel.append(translated('p','multiFillReview'));
       if(entry.error) panel.append(translated('p',entry.error));
       else {
-        const reviewNeeded=entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy'].includes(issue.key));
+        const reviewNeeded=entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy','draftLodgingPending','draftLodgingMissing'].includes(issue.key));
         if (reviewNeeded) panel.append(node('p',getLang()==='ko'?'부분 일정 · 장소 또는 이동 경로 확인 필요':'Partial itinerary · Some places or routes need verification'));
         const activities=entry.result.activities ?? [];
         if (entry.result.access?.length) {
@@ -391,6 +391,21 @@ export function initMultiDay(ui) {
           timedCards.push({time:activity.time,card});
         }
         panel.append(...timedCards.sort((a,b)=>a.time.localeCompare(b.time)).map(entry=>entry.card));
+        if (entry.result.lodging?.length) {
+          const lodging=node('details');
+          lodging.append(node('summary',getLang()==='ko'?'숙소 후보 보기':'View lodging candidates'));
+          for (const place of entry.result.lodging) {
+            const card=placeCard(place);
+            ui.previewPhoto?.(place,card);
+            if (place.website && /^https?:\/\//i.test(place.website)) {
+              const link=node('a',getLang()==='ko'?'숙소 웹사이트':'Lodging website');
+              link.href=place.website;link.target='_blank';link.rel='noopener';
+              card.append(link);
+            }
+            lodging.append(card);
+          }
+          panel.append(lodging);
+        }
         const warnings=entry.result.warnings;
         const missing=warnings.filter(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot'].includes(issue.key));
         if (missing.length) {
@@ -475,7 +490,9 @@ export function initMultiDay(ui) {
     generate.disabled=true;cancel.hidden=false;
     try {
       const origin=ui.getOrigin?.();
-      const journey={start:valid.a,end:valid.b,kind:journeyKind,...(origin?{origin}:{})};
+      const context=ui.getJourneyContext?.() ?? {};
+      const journey={start:valid.a,end:valid.b,kind:journeyKind,...(origin?{origin}:{}),
+        ...(context.accommodation?{accommodation:context.accommodation}:{})};
       const historyKey=JSON.stringify([location.latitude,location.longitude,journey.start,journey.end]);
       let recentPlaces=[];
       try {
@@ -487,7 +504,7 @@ export function initMultiDay(ui) {
       const designInput={
         ...journey,destination:location.name,mode:profile(days[0]).mode,lang:getLang(),
         preferences:tripPreferences,
-        context:ui.getJourneyContext?.() ?? {},
+        context,
       };
       const fullyScheduled=valid.a===valid.b && !designInput.preferences && !origin && journey.kind==='general' &&
         !(ui.getFoodTypes?.() ?? []).length && Object.values(designInput.context).every(value=>value===undefined || (Array.isArray(value) && !value.length)) &&

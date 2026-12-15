@@ -509,6 +509,16 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     timing?.mark('assembly_and_checks',checksStarted);
     const access=await accessSearch;
-    return {visits:accepted,warnings,...(access?.length?{access}:{}),...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
+    let lodging;
+    if (journey?.kind==='general' && date===journey.start && date!==journey.end) {
+      const kind=journey.accommodation ?? 'lodging';
+      const search=openMaps.recommendationSearch ?? openMaps.planningSearch;
+      const rows=['airbnb','camping'].includes(kind) ? [] :
+        await search.call(openMaps,kind,location,lang,kind).catch(()=>[]);
+      lodging=rows.filter(place=>place.types?.includes(kind)).slice(0,3).map(({id,name,address,latitude,longitude,source,website})=>
+        ({id,name,address,latitude,longitude,source,website}));
+      warnings.push({key:lodging.length?'draftLodgingPending':'draftLodgingMissing'});
+    }
+    return {visits:accepted,warnings,...(lodging?.length?{lodging}:{}),...(access?.length?{access}:{}),...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
   };
 }

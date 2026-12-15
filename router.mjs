@@ -371,7 +371,8 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const design=body.design===undefined?undefined:parseJourneyDesign(body.design);
         if (design===null) throw fault(400,'draftInput');
         if (journey!==undefined && (!journey || !date(journey.start) || !date(journey.end) || journey.start>body.date || journey.end<body.date ||
-            !['general','autocamp','backpacking'].includes(journey.kind) || (journey.origin!==undefined && !string(journey.origin,100)))) throw fault(400,'draftInput');
+            !['general','autocamp','backpacking'].includes(journey.kind) || (journey.origin!==undefined && !string(journey.origin,100)) ||
+            (journey.accommodation!==undefined && !['hotel','hostel','airbnb','resort','camping','pension','guesthouse'].includes(journey.accommodation)))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
         if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
           !(planTime(stop.endTime) || stop.endTime==='24:00') || stop.time>=stop.endTime ||

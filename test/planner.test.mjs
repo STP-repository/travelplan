@@ -132,6 +132,18 @@ test('a fixed campsite with coordinates constrains the next visit without a plac
  assert.ok(result.warnings.some(warning=>warning.key==='draftNoTransfer'));
 });
 
+test('an overnight hotel search returns matching candidates without implying a reservation',async()=>{
+ const provider={planningSearch:async(_query,_location,_lang,type)=>type==='hotel'?
+   [venue('mapped-hotel',{types:['hotel'],source:'https://www.openstreetmap.org/node/1'}),
+     venue('unrelated-camp',{types:['camp_site']})]:[]};
+ const plan=makePlanner(provider,async()=>({visits:[]}));
+ const result=await plan({...input,journey:{kind:'general',start:input.date,end:'2027-05-02',accommodation:'hotel'}});
+ assert.deepEqual(result.lodging.map(place=>place.id),['mapped-hotel']);
+ assert.ok(result.warnings.some(warning=>warning.key==='draftLodgingPending'));
+ assert.equal(result.lodging[0].price,undefined);
+ assert.deepEqual(result.visits,[]);
+});
+
 test('the model selects an available backup search after an actual provider error',async()=>{
  const searches=[];
  const maps={planningSearch:async()=>{throw new Error('upstream');}};

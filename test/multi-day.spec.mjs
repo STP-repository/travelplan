@@ -17,7 +17,9 @@ test('different day preferences reach the planner, preserve existing stops and p
    }],warnings:[]}});
    return route.fulfill({json:{visits:[{date:body.date,time:'09:00',endTime:'10:00',slot:'breakfast',
      place:{id:body.exclude.includes(placeId)?'replacement_'+choice:placeId,name:'Fixture '+choice,address:'Paris'},hours:'usualHours',
-     protection:body.profile.slots.breakfast.fixed?'fixed':undefined}],warnings:[]}});
+     protection:body.profile.slots.breakfast.fixed?'fixed':undefined}],
+     warnings:body.date===first?[{key:'draftLodgingPending'}]:[],
+     ...(body.date===first?{lodging:[{id:'osm_node_1',name:'Fixture hotel',website:'https://example.com/hotel'}]}:{})}});
  });
  await page.goto('/planner');
  await page.locator('[name=destination]').fill('Paris');
@@ -51,6 +53,9 @@ test('different day preferences reach the planner, preserve existing stops and p
  await page.getByRole('button',{name:'Previous dates'}).click();
  await page.getByRole('button',{name:'Draft selected dates'}).click();
  await expect(page.locator('#multi-results section')).toHaveCount(2);
+ await page.getByText('View lodging candidates',{exact:true}).click();
+ await expect(page.getByText('Fixture hotel',{exact:true})).toBeVisible();
+ await expect(page.getByRole('link',{name:'Lodging website'})).toHaveAttribute('href','https://example.com/hotel');
  expect(seen.map(({date,mode,profile})=>[date,mode,profile.slots.breakfast.choices[0]])).toEqual([
    [first,'WALK','korean_restaurant'],[second,'TRANSIT','japanese_restaurant'],
  ]);
