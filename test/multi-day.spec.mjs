@@ -37,7 +37,7 @@ test('different day preferences reach the planner, preserve existing stops and p
    await card.getByLabel('Earliest visit start').fill('08:00');
    await card.getByLabel('Latest visit end').fill('17:00');
    await card.getByLabel('Local travel mode').selectOption(mode);
-   await card.getByLabel('Maximum number of stops (1–8)').fill('2');
+   await card.getByLabel('Maximum number of stops (1–5)').fill('2');
    const slot=card.locator('[data-slot=breakfast]');
    await slot.locator(':scope > summary').click();
    await slot.getByLabel('Slot preference').selectOption('select');

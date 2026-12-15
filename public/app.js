@@ -601,8 +601,12 @@ function placeCard(place) {
   area.append(node('strong',place.name));
   if (place.address) area.append(node('p',place.address));
   if (place.foodVenue || place.cuisine || place.menu) {
-    area.append(node('p',place.cuisine?(lang==='ko'?'등록된 음식 종류 · ':'Listed cuisine · ')+place.cuisine.replaceAll(';',', '):
+    area.append(node('p',place.cuisine?(lang==='ko'?'등록된 음식 종류 · ':'Listed cuisine · ')+place.cuisine.replaceAll(';',', '):place.dishes?.length?(lang==='ko'?'공식 메뉴에 게시된 음식':'Published menu items'):
       (lang==='ko'?'대표 메뉴 및 인기 메뉴 미확인':'Signature and popular dishes are unverified')));
+    for (const dish of place.dishes ?? []) {
+      const price=new Intl.NumberFormat(lang,{style:'currency',currency:dish.currency}).format(dish.amount);
+      area.append(node('p',[dish.name,dish.description,price].filter(Boolean).join(' · ')));
+    }
     const query=lang==='ko'?[place.name,place.address,'메뉴'].filter(Boolean).join(' '):[place.name,place.address,'menu'].filter(Boolean).join(' ');
     const link=exteriorLink(place.menu || (lang==='ko'?'https://search.naver.com/search.naver?':'https://www.google.com/search?')+new URLSearchParams(lang==='ko'?{query}:{q:query}),'officialSite');
     link.textContent=place.menu?(lang==='ko'?'등록된 메뉴 링크':'Listed menu link'):(lang==='ko'?'네이버에서 메뉴 확인':'Find menu on Google');
@@ -1271,7 +1275,12 @@ function addItineraryPhoto(place,card) {
     const work=provider('destination-photos',{},new AbortController().signal,{
       topics:[title],lang,kind:'attraction',exactPlace:true,latitude:coords.latitude,longitude:coords.longitude,
       ...(official?{officialId:place.id}:{}),
-    },18000).then(items=>items[0]).catch(()=>null);
+    },18000).catch(()=>[]).then(async items=>{
+      if (items[0]) return items[0];
+      if (!place.id || official) return null;
+      const photos=await provider('maps/photos',{id:place.id,lang},new AbortController().signal).catch(()=>[]);
+      return photos[0] ? {title:place.name,...photos[0]} : null;
+    });
     if (itineraryPhotos.size>=70) itineraryPhotos.delete(itineraryPhotos.keys().next().value);
     itineraryPhotos.set(key,work);
   }
@@ -2123,6 +2132,7 @@ const multiDay=initMultiDay({
   },
   previewPhoto:itineraryView ? addItineraryPhoto : undefined,
   overlapsVisit:visit=>occupiedForDate(visit.date)?.some(stop=>stop.time<visit.endTime && visit.time<stop.endTime) ?? true,
+  acceptActivity:({location:base,...activity})=>addStop({...activity,notes:base}),
   accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,activityKind:visit.activityKind,
     protection:visit.protection,name:notes || p.sourceKind==='official'?p.name:'',notes,
     ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});},

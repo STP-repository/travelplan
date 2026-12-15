@@ -7,7 +7,7 @@ import { recommendationPurpose,summarizeTravelPatterns } from './recommendation-
 import { parseBackpacking } from './backpacking.mjs';
 import { analyzeTravelRequest,parseRequestAnalysis } from './request-analysis.mjs';
 import { makeCandidatePhotos, regionalPhotoAssets } from './candidate-photos.mjs';
-import { makePlanner,planTime } from './planner.mjs';
+import { designJourney,makePlanner,parseJourneyDesign,planTime } from './planner.mjs';
 import { officialPlace } from './official-travel.mjs';
 import { makeOfficialCamping, makeCampingDirectory } from './camping-official.mjs';
 import { requestTiming } from './request-timing.mjs';
@@ -324,6 +324,20 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         if(!currencyCode(base) || !currencyCode(quote)) throw fault(400,'budgetInvalid');
         return send(200,await rate(base,quote));
       }
+      if (req.method === 'POST' && pathname === '/api/journey-design') {
+        const {destination,start,end,preferences,mode,lang,origin,kind}=await readBody(req);
+        if (!string(destination,240) || !date(start) || !date(end) || start>end || !['ko','en'].includes(lang) ||
+            !travelModes.includes(mode) || !['general','autocamp','backpacking'].includes(kind) ||
+            typeof preferences!=='string' || preferences.length>1200 || (origin!==undefined && !string(origin,100))) throw fault(400,'draftInput');
+        const controller=new AbortController();
+        res.once('close',()=>controller.abort());
+        const started=performance.now();
+        const design=await designJourney(ai,{destination,start,end,preferences,mode,lang,origin,kind},controller.signal);
+        timing.mark('journey_design',started);
+        if (!design) throw fault(502,'aiError');
+        if (!res.destroyed) return send(200,design);
+        return;
+      }
       if (req.method === 'POST' && pathname === '/api/draft') {
         const body=await readBody(req);
         const {location,first,last,preferences,limit,mode,lang,exclude}=body;
@@ -340,6 +354,8 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         const styles=body.styles ?? [];
         if (!Array.isArray(styles) || styles.length>10 || styles.some(style=>!['food','rest','sightseeing','balance','scenery','history','experience','shopping','photo','festival'].includes(style))) throw fault(400,'draftInput');
         const journey=body.journey;
+        const design=body.design===undefined?undefined:parseJourneyDesign(body.design);
+        if (design===null) throw fault(400,'draftInput');
         if (journey!==undefined && (!journey || !date(journey.start) || !date(journey.end) || journey.start>body.date || journey.end<body.date ||
             !['general','autocamp','backpacking'].includes(journey.kind) || (journey.origin!==undefined && !string(journey.origin,100)))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
@@ -354,7 +370,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey},controller.signal,timing);
+          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }

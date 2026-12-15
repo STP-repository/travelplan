@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makePlanner, openingStatus } from '../planner.mjs';
+import { designJourney, makePlanner, openingStatus } from '../planner.mjs';
 
 const point=(day,hour,minute=0)=>({day,hour,minute});
 const allDay=[{open:point(0,0)}];
@@ -8,6 +8,28 @@ const location={name:'Paris',timezone:'Europe/Paris',latitude:48.85,longitude:2.
 const input={location,date:'2027-05-01',first:'09:00',last:'17:00',preferences:'museum and a cafe',
   limit:5,mode:'WALK',lang:'en',exclude:['visited']};
 const venue=(id,options={})=>({id,name:id,address:'Paris',localities:['Paris'],regular:allDay,...options});
+
+test('Pyeongchang December 31 camping uses the trip design for shopping and cooking without forcing every meal',async()=>{
+ const location={name:'평창 야영지',timezone:'Asia/Seoul',latitude:37.4,longitude:128.4};
+ const journey={start:'2026-12-31',end:'2027-01-01',kind:'autocamp',origin:'서울'};
+ const design=await designJourney(async({name})=>{
+   assert.equal(name,'travel_overview');
+   return {outbound:{focus:'평창 입실과 캠핑 요리',tasks:['shopping','camp_setup','camp_cooking']},
+     stay:{focus:'캠핑장 휴식',tasks:['rest']},return:{focus:'정리와 귀가',tasks:['camp_checkout','return']}};
+ },{...journey,destination:location.name});
+ const found=[];
+ const engine=makePlanner({planningSearch:async(_query,_location,_lang,type)=>{
+   found.push(type);return [venue(type,{types:[type],nearby:true})];
+ },route:async()=>({seconds:60,distanceMeters:500})},async({input:args})=>{
+   assert.equal(args.phasePlan.focus,'평창 입실과 캠핑 요리');
+   return {visits:[{slot:'lunch',choice:'',time:'12:00',endTime:'13:00',query:'restaurant'}]};
+ });
+ const result=await engine({...input,location,journey,design,date:journey.start,first:'09:00',last:'19:00',lang:'ko',mode:'DRIVE',
+   occupied:[{time:'15:00',endTime:'16:00'}],profile:{style:'',slots:{}}});
+ assert.ok(found.includes('food_shop'));
+ assert.deepEqual(result.activities.map(activity=>activity.activityKind),['camp_cooking']);
+ assert.ok(result.activities[0].time>='16:00');
+});
 
 test('mixed food, sightseeing and rest recover real activities when the model proposes only lunch',async()=>{
  const requested=[];

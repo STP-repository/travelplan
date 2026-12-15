@@ -29,6 +29,7 @@ const filters={
   market:['amenity','marketplace'],observation_deck:['tourism','viewpoint'],performing_arts_theater:['amenity','theatre'],
   camp_site:['tourism','camp_site'],beach:['natural','beach'],zoo:['tourism','zoo'],
   library:['amenity','library'],restaurant:['amenity','restaurant'],supermarket:['shop','supermarket;grocery'],
+  food_shop:['shop','supermarket;grocery;convenience;greengrocer'],
 };
 const aliases={
   '식당':'restaurant','맛집':'restaurant','음식점':'restaurant','레스토랑':'restaurant','밥집':'restaurant',
@@ -233,6 +234,7 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
    return request(matches+'out center 30;',lang,region(center),planning);
  }
  return {
+   supportsTravelMode:mode=>Object.hasOwn(profiles,mode),
    search:(query,_destination,lang,center)=>search(query,center,lang),
    recommendationSearch:async(query,center,lang,type)=>{
      const near=await search(query,center,lang,type,true,2200,true);

@@ -53,6 +53,9 @@ for (const [lang,width,height] of [['ko',320,568],['en',1366,768]]) {
 }
 
 test('the home car camping card opens campsite facilities separately from backpacking',async({page})=>{
+  const design={outbound:{focus:'마트를 거쳐 캠핑장 도착',tasks:['shopping','camp_setup','camp_cooking']},
+    stay:{focus:'산책과 휴식',tasks:['rest']},return:{focus:'철수 후 귀가',tasks:['camp_checkout','return']}};
+  await page.route('**/api/journey-design?*',route=>route.fulfill({json:design}));
   await page.route('**/api/suggestions',route=>route.fulfill({json:{candidates:[],campingNotes:[{
     location:{id:1000000123,name:'캠핑장',latitude:35,longitude:129,timezone:'Asia/Seoul'},backpacking:{status:'unconfirmed',unverifiedSites:[{
       name:'캠핑장',address:'캠핑장 주소',source:'https://www.gocamping.or.kr/bsite/camp/info/read.do?c_no=1',
@@ -84,7 +87,6 @@ test('the home car camping card opens campsite facilities separately from backpa
   const draft=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/draft');
   await page.locator('[data-camp-note]').click();
   await expect(page).toHaveURL(/\/planner#/);
-  expect((await draft).postDataJSON()).toMatchObject({mode:'DRIVE',location:{name:'캠핑장'},journey:{kind:'autocamp'},profile:{slots:{
-    morning:{kind:'select',choices:['supermarket']},breakfast:{kind:'skip'},dinner:{kind:'skip'},
-  }},occupied:[{time:'15:00',endTime:'16:00'}]});
+  expect((await draft).postDataJSON()).toMatchObject({mode:'DRIVE',location:{name:'캠핑장'},journey:{kind:'autocamp'},
+    design,profile:{slots:{}},occupied:[{time:'15:00',endTime:'16:00'}]});
 });

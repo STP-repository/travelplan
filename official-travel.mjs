@@ -23,6 +23,7 @@ const places=[
     address:'Ukima, Kita City, Tokyo',source:'https://www.gotokyo.org/jp/spot/1101/index.html',photo:'Ukima park pond and windmill.jpg',regular:[{open:{day:0,hour:0,minute:0}}]},
   {id:'official_tokyo_izuei_honten',city:'tokyo',ko:'이즈에이 본점',en:'Izuei Main Restaurant',aliases:['伊豆榮 本店','Izuei Honten'],
     address:'2-12-22 Ueno, Taito-ku, Tokyo',source:'https://izuei.co.jp/en/',label:'Izuei',
+    menu:'https://izuei.co.jp/menu/',dishes:[{ko:'우나주 마쓰',en:'Matsu unaju',descriptionKo:'장어덮밥과 맑은국, 절임 반찬',descriptionEn:'Grilled eel over rice with clear soup and pickles',amount:3960,currency:'JPY'}],
     types:['restaurant','japanese_restaurant'],regular:daily(11,20)},
   {id:'official_tokyo_inshotei',city:'tokyo',ko:'인쇼테이',en:'Inshotei',aliases:['韻松亭','Insho Tei'],
     address:'4-59 Uenokoen, Taito-ku, Tokyo',source:'https://www.innsyoutei.jp/en/index.html',label:'Inshotei',
@@ -55,6 +56,8 @@ const record=(place,lang)=>({
   sourceKind:'official',providerLabel:place.label ?? (place.city==='jeju'?'Visit Jeju':place.city==='tokyo'?'GO TOKYO':'Visit Busan'),
   regular:place.regular,types:typesFor(place),localities:[],nearby:true,attributions:[],...coordinates[place.id],
   ...(place.photo?{photoFile:place.photo}:{}),
+  ...(typesFor(place).includes('restaurant')?{foodVenue:true}:{}),
+  ...(place.menu?{menu:place.menu,dishes:place.dishes.map(dish=>({name:dish[lang],description:lang==='ko'?dish.descriptionKo:dish.descriptionEn,amount:dish.amount,currency:dish.currency}))}:{}),
 });
 export function officialPlace(id,lang) {
   const item=places.find(place=>place.id===id);
