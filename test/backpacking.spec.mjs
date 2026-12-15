@@ -84,7 +84,7 @@ test('the home car camping card opens campsite facilities separately from backpa
   const draft=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/draft');
   await page.locator('[data-camp-note]').click();
   await expect(page).toHaveURL(/\/planner#/);
-  expect((await draft).postDataJSON()).toMatchObject({mode:'DRIVE',location:{name:'캠핑장'},profile:{slots:{
+  expect((await draft).postDataJSON()).toMatchObject({mode:'DRIVE',location:{name:'캠핑장'},journey:{kind:'autocamp'},profile:{slots:{
     morning:{kind:'select',choices:['supermarket']},breakfast:{kind:'skip'},dinner:{kind:'skip'},
   }},occupied:[{time:'15:00',endTime:'16:00'}]});
 });

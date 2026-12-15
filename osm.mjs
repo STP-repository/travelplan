@@ -130,8 +130,11 @@ function condition(query,type){
  if(!Array.isArray(tag))return '';
  const [k,v]=tag;
  if(v===null)return '['+JSON.stringify(k)+']';
- return k==='cuisine'?'["amenity"~"^(restaurant|fast_food|cafe|food_court)$"]['+JSON.stringify(k)+'~'+JSON.stringify('(^|;)[ ]*('+v.replaceAll(';','|')+')[ ]*(;|$)')+']':
-  '['+JSON.stringify(k)+'='+JSON.stringify(v)+']';
+ const prefix=k==='cuisine'?'["amenity"~"^(restaurant|fast_food|cafe|food_court)$"]':'';
+ if (k==='cuisine' || v.includes(';')) {
+   return prefix+'['+JSON.stringify(k)+'~'+JSON.stringify('(^|;)[ ]*('+v.replaceAll(';','|')+')[ ]*(;|$)')+']';
+ }
+ return '['+JSON.stringify(k)+'='+JSON.stringify(v)+']';
 }
 
 export function makeOsmProvider(fetcher=fetch,clock=Date.now){

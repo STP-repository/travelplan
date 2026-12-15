@@ -95,7 +95,9 @@ export function makePlanner(maps,request,openMaps=maps) {
     const rules=rulesForProfile(profile);
     const purposeInfo=recommendationPurpose({styles:input.styles,preferences,selectedFoods:input.foodTypes});
     const mealTypes=purposeInfo.foodTypes;
-    const primaryPurpose=preferences.startsWith('Camping base:')?'backpacking':purposeInfo.primary;
+    const journey=input.journey;
+    const primaryPurpose=journey?.kind==='backpacking'?'backpacking':journey?.kind==='autocamp' || preferences.startsWith('Camping base:')?'autocamp':purposeInfo.primary;
+    const travelPhase=journey?(journey.start===journey.end?'day_trip':date===journey.start?'outbound':date===journey.end?'return':'stay'):null;
     const effectiveLimit=limit;
     const purposes=[primaryPurpose,...purposeInfo.secondary];
     const activityNeeds=[...(purposes.includes('sightseeing')?['tourist_attraction']:[]),...(purposes.includes('rest')?['park']:[])];
@@ -114,6 +116,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     const aiStarted=performance.now();
     const proposed=await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
       destination:location.name,date,first,last,preferences,maxVisits:effectiveLimit,mode,language:lang,
+      ...(journey?{journey,travelPhase}:{}),
       ...(input.styles?.length?{selectedTravelStyles:input.styles,primaryPurpose,secondaryPurposes:purposeInfo.secondary}:{}),
       ...(mealTypes.length?{mealTypes}:{}),
       ...(occupied.length?{availableWindows:available,reservedWindows:occupied.map(({time,endTime})=>({time,endTime}))}:{}),
@@ -122,6 +125,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       ...(rules ? {style:dayStyles[profile.style]?.[1] ?? '',slots:rules} : {}),
     },instructions:[
       'Draft a single day of local activities. The user will review a provisional itinerary.',
+      ...(travelPhase?['Use the trip phase to protect arrival and return windows. Keep the start and final day lighter when the origin is distant. Do not make up flight, ferry, rail, arrival or departure times.']:[]),
       'Represent all selected travel styles when time permits. Combine meals with requested rest and sightseeing in non-meal slots. Do not use another restaurant as a replacement for a missing activity.',
       'Return up to maxVisits chronological non-overlapping visits in the inclusive local first/last time window. Use only as many as naturally fit — do not pad with unnecessary stops.',
       'For a normal day, include at least one plausible visit query. This is a query proposal, not a claim that the place or its hours are verified.',
@@ -138,6 +142,8 @@ export function makePlanner(maps,request,openMaps=maps) {
         'SIGHTSEEING TRIP — plan 2–4 landmark or attraction visits balanced with meals and a café break. Morning and afternoon sightseeing, meals at local restaurants. Activity slots use attraction or landmark queries; meal slots use food venue queries.',
       ] : primaryPurpose==='rest' ? [
         'REST TRIP — plan a relaxed day: 1–2 healing or scenic activities (온천, 스파, 공원, 해변, 산책로), café breaks, and light local meals. Keep the pace slow. Activity slots use relaxation or scenic-spot queries.',
+      ] : primaryPurpose==='autocamp' ? [
+        'DRIVE-IN CAMPING: keep the selected campsite as the base. Include a real shop when provisions are needed, allow setup and cooking time, and use optional scenic visits only when they fit. Do not search for a second campsite or fill the day with restaurants.',
       ] : primaryPurpose==='backpacking' ? [
         'BACKPACKING TRIP — center the day around the campsite or trailhead. Include: travel to base, trailhead or campsite, trekking or outdoor activities, meals at nearby local restaurants or convenience stores, rest or scenic lookouts. Keep the schedule realistic for hiking distances and fatigue.',
       ] : []),
@@ -202,7 +208,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     // Recover a planned activity omitted by the model without inventing a venue.
     const clock=value=>`${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}`;
     for (const [slot,rule] of Object.entries(rules ?? {})) {
-      if (draftedSlots.has(slot) || !(rule.planned || (primaryPurpose==='backpacking' && rule.kind==='select' && rule.choices.includes('supermarket')))) continue;
+      if (draftedSlots.has(slot) || !(rule.planned || (['backpacking','autocamp'].includes(primaryPurpose) && rule.kind==='select' && rule.choices.includes('supermarket')))) continue;
       const discretionary=slots.findLastIndex(row=>meals.includes(row.slot) && rules[row.slot].kind==='auto');
       if (slots.length>=limit && discretionary<0) continue;
       const retained=slots.filter((_,index)=>slots.length<limit || index!==discretionary);
@@ -367,7 +373,10 @@ export function makePlanner(maps,request,openMaps=maps) {
         issue('draftExistingTransferUnknown');
       }
       const {localities,regular,current,types,nearby,...place}=selected.place;
+      const activityKind=meals.includes(slot.slot)?'meal':['market','supermarket','shopping_mall'].includes(slot.type)?'shopping':
+        ['park','spa','walk'].includes(slot.type)?'rest':slot.slot?'sightseeing':undefined;
       accepted.push({date,time:slot.time,endTime:slot.endTime,place,hours:selected.hours,slot:slot.slot,protection:slot.protection,
+        ...(activityKind?{activityKind}:{}),
         ...(transfer ? {mode,transfer} : {})});
     }
     if (rules) {

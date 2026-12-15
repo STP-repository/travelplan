@@ -67,6 +67,7 @@ export const nutrition={
 };
 
 // R14.2 — activity categories (all existing keys preserved for backward compatibility)
+export const tripActivityKinds=['departure','travel','sightseeing','experience','meal','shopping','camp_checkin','camp_setup','camp_cooking','rest','sleep','lodging_checkin','lodging_checkout','camp_checkout','return'];
 export const activities={
   tourist_attraction:['관광 명소','Tourist attraction'],
   // existing

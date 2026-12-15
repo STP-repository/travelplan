@@ -672,6 +672,7 @@ function stopSearch(row, stop) {
     dirty = true;
   }
   if (stop.placeId) row.dataset.placeId = stop.placeId;
+  if (stop.activityKind) row.dataset.activityKind=stop.activityKind;
   name.required = !stop.placeId;
   picked.hidden = unlink.hidden = !stop.placeId;
   label.append(translated('span','placeQuery'),query);
@@ -2102,6 +2103,7 @@ const multiDay=initMultiDay({
   getGlobalPreferences:()=>byId('draft-preferences').value.trim(),
   getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
   getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
+  getOrigin:()=>current?.data.tripDetails?.origin,
   occupiedForDate,
   replacementSignature:date=>{
     const rows=stopRowsForDate(date);
@@ -2121,7 +2123,7 @@ const multiDay=initMultiDay({
   },
   previewPhoto:itineraryView ? addItineraryPhoto : undefined,
   overlapsVisit:visit=>occupiedForDate(visit.date)?.some(stop=>stop.time<visit.endTime && visit.time<stop.endTime) ?? true,
-  accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,
+  accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,activityKind:visit.activityKind,
     protection:visit.protection,name:notes || p.sourceKind==='official'?p.name:'',notes,
     ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});},
 });
@@ -2151,6 +2153,7 @@ form.addEventListener('submit', async event => {
     return {
       ...Object.fromEntries([...row.querySelectorAll('[data-field]')].map(field=>[field.dataset.field,field.value])),
       ...(row.dataset.placeId ? {placeId:row.dataset.placeId} : {}),
+      ...(row.dataset.activityKind ? {activityKind:row.dataset.activityKind} : {}),
       ...(row.dataset.mode ? {mode:row.dataset.mode} : {}),
       ...(row.dataset.latitude !== undefined && row.dataset.longitude !== undefined ? {latitude:Number(row.dataset.latitude),longitude:Number(row.dataset.longitude)} : {}),
       ...(cost.costAmount.trim() ? {cost:{value:cost.costAmount.trim(),kind:cost.costKind,unit:cost.costUnit,certainty:cost.costCertainty}} : {}),
@@ -2395,13 +2398,19 @@ if (itineraryView && current?.permission==='owner' && id) {
       const note=node('p',lang==='ko'?'선택한 캠핑장의 미확인 시설과 예약 가능 여부는 공식 안내에서 확인해 주세요. 아래 일정은 검토용 초안입니다.':'Check unverified facilities and availability with the operator. The itinerary below is a draft.');
       note.className='muted';preview.prepend(note);
     }
-    if (settings.camping && current.data.location) {
+    if (current.data.location && (settings.camping || current.data.tripDetails?.origin)) {
       const loc=current.data.location;
       const origin=current.data.tripDetails?.origin;
-      const access=node('p',lang==='ko'?'캠핑장 접근 확인 · 실제 배차·운행은 길찾기에서 확인':'Campsite access · Check transit service in directions');
-      for (const [mode,label] of [['driving',lang==='ko'?'자차 길찾기':'Driving'],['transit',lang==='ko'?'기차·버스 길찾기':'Train and bus']]) {
-        const link=exteriorLink('https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',destination:`${loc.latitude},${loc.longitude}`,travelmode:mode,...(origin?{origin}:{})}),'directions');
-        link.textContent=label;access.append(' · ',link);
+      const access=node('p',lang==='ko'?'출발·귀가 경로 확인':'Check outbound and return routes');
+      const center=`${loc.latitude},${loc.longitude}`;
+      const modes=settings.camping?['DRIVE','TRANSIT']:[settings.mode];
+      for (const mode of modes.filter(mode=>Object.hasOwn(transport,mode))) {
+        const sequences=[{from:origin,to:center,returning:false},...(origin?[{from:center,to:origin,returning:true}]:[])];
+        for (const {from,to,returning} of sequences) {
+          const link=exteriorLink('https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',destination:to,travelmode:transport[mode][1],...(from?{origin:from}:{})}),'directions');
+          link.textContent=(returning?(lang==='ko'?'귀가 ':'Return '):(lang==='ko'?'출발 ':'Outbound '))+t(transport[mode][0]);
+          access.append(' · ',link);
+        }
       }
       preview.prepend(access);
     }

@@ -1084,19 +1084,20 @@ async function selectCandidate(idx, start, end, selectedCamp) {
       if (Number.isFinite(site.latitude) && Number.isFinite(site.longitude)) Object.assign(body.location,{latitude:site.latitude,longitude:site.longitude});
       const notes=[site.address,site.source,site.booking?.url,lang==='ko'?'예약 가능 여부는 공식 예약처에서 확인하세요.':'Confirm availability with the operator.'].filter(Boolean).join('\n');
       const position=Number.isFinite(site.latitude) && Number.isFinite(site.longitude)?{latitude:site.latitude,longitude:site.longitude}:{};
-      const campingStop=(date,officialTime,proposedTime,duration,ko,en)=>{
+      const campingStop=(date,officialTime,proposedTime,duration,kind,ko,en)=>{
         const time=officialTime || proposedTime;
         const [hour,minute]=time.split(':').map(Number);
         const endMinute=hour*60+minute+duration;
         const endTime=`${String(Math.floor(endMinute/60)).padStart(2,'0')}:${String(endMinute%60).padStart(2,'0')}`;
-        body.stops.push({name:`${site.name} · ${lang==='ko'?ko:en}`,date,time,endTime,protection:'fixed',...position,
+        body.stops.push({name:`${site.name} · ${lang==='ko'?ko:en}`,date,time,endTime,activityKind:kind,protection:'fixed',...position,
           notes:[notes,officialTime?'':lang==='ko'?'계획용 임시 시간입니다. 운영자의 입·퇴실 시간을 확인해 주세요.':'Proposed time. Confirm check-in or check-out with the operator.'].filter(Boolean).join('\n')});
       };
-      campingStop(start,site.checkIn,'15:00',60,'도착 및 설치','Arrival and setup');
-      if (end>start) campingStop(end,site.checkOut,'11:00',30,'정리 및 출발','Pack up and depart');
+      campingStop(start,site.checkIn,'15:00',60,'camp_setup','도착 및 설치','Arrival and setup');
+      if (end>start) campingStop(end,site.checkOut,'11:00',30,'camp_checkout','정리 및 출발','Pack up and depart');
       if (transport==='driving') plan.mode='DRIVE';
       if (transport==='transit') plan.mode='TRANSIT';
       plan.camping=true;
+      plan.journeyKind=isAutocampMode()?'autocamp':'backpacking';
       plan.campName=site.name;
       plan.campNeedsCheck=Boolean(selectedCamp);
     }

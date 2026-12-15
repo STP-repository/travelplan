@@ -19,6 +19,7 @@ export function initMultiDay(ui) {
   const labelled=label=>label[getLang()==='ko'?0:1];
   const profileMap=new Map();
   const selected=new Set();
+  let journeyKind='general';
   const previews=new Map();
   let active;
   let copied;
@@ -352,6 +353,8 @@ export function initMultiDay(ui) {
       else if (entry.occupiedSignature!==undefined) panel.append(translated('p','multiFillReview'));
       if(entry.error) panel.append(translated('p',entry.error));
       else {
+        const reviewNeeded=entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy'].includes(issue.key));
+        if (reviewNeeded) panel.append(node('p',getLang()==='ko'?'부분 일정 · 장소 또는 이동 경로 확인 필요':'Partial itinerary · Some places or routes need verification'));
         if (!entry.result.visits.length) panel.append(translated('p','draftEmpty'));
         for(const visit of entry.result.visits){
           const card=placeCard(visit.place);
@@ -474,8 +477,10 @@ export function initMultiDay(ui) {
           const effectivePrefs=preferences.trim() || globalPrefs;
           const foodTypes=ui.getFoodTypes?.() ?? [];
           const styles=ui.getTravelStyles?.() ?? [];
+          const origin=ui.getOrigin?.();
+          const journey={start:form.elements.start.value,end:form.elements.end.value,kind:journeyKind,...(origin?{origin}:{})};
           const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences:effectivePrefs,mode,limit,
-            profile:day,lang:getLang(),exclude:used,...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
+            profile:day,lang:getLang(),exclude:used,journey,...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
           if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,
             occupiedSignature:occupied?JSON.stringify(occupied):undefined});
         } catch(error) {
@@ -527,6 +532,7 @@ export function initMultiDay(ui) {
     startRecommendation(settings,preferences) {
       const valid=range();
       if (!valid || running) return 0;
+      journeyKind=settings.journeyKind ?? (settings.camping?'autocamp':'general');
       selected.clear();
       const count=Math.min(valid.count,pageSize);
       for (let index=0;index<count;index++) {

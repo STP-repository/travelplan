@@ -1,6 +1,6 @@
 import { isOsmId } from './osm.mjs';
 import QRCode from 'qrcode/lib/server.js';
-import { parseDayProfile,parseRecommendationFoods } from './public/day-preferences.js';
+import { parseDayProfile,parseRecommendationFoods,tripActivityKinds } from './public/day-preferences.js';
 import { fault } from './faults.mjs';
 import { suggestionsWith } from './suggestions.mjs';
 import { recommendationPurpose,summarizeTravelPatterns } from './recommendation-purpose.mjs';
@@ -68,6 +68,7 @@ function itinerary(body) {
         (stop.placeId != null && !placeId(stop.placeId)) ||
         (stop.endTime != null && stop.endTime!=='' && (!planTime(stop.endTime) || stop.endTime <= stop.time)) ||
         (stop.mode != null && !travelModes.includes(stop.mode)) ||
+        (stop.activityKind != null && !tripActivityKinds.includes(stop.activityKind)) ||
         (stop.protection != null && !['open','fixed','reserved','visited'].includes(stop.protection)) ||
         typeof stop.notes !== 'string' || stop.notes.length > 2000) throw fault(400, 'invalid');
     const cost=parseCost(stop.cost);
@@ -75,7 +76,7 @@ function itinerary(body) {
     const lat=stop.latitude!==undefined&&stop.latitude!==''?Number(stop.latitude):NaN;
     const lon=stop.longitude!==undefined&&stop.longitude!==''?Number(stop.longitude):NaN;
     const hasCoords=Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
-    return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}), ...(hasCoords?{latitude:lat,longitude:lon}:{}) };
+    return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.activityKind?{activityKind:stop.activityKind}:{}), ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}), ...(hasCoords?{latitude:lat,longitude:lon}:{}) };
   });
   clean.sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (clean.some((stop,i) => i && stop.date === clean[i-1].date && stop.time === clean[i-1].time)) {
@@ -338,6 +339,9 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         if (!foodTypes) throw fault(400,'draftInput');
         const styles=body.styles ?? [];
         if (!Array.isArray(styles) || styles.length>10 || styles.some(style=>!['food','rest','sightseeing','balance','scenery','history','experience','shopping','photo','festival'].includes(style))) throw fault(400,'draftInput');
+        const journey=body.journey;
+        if (journey!==undefined && (!journey || !date(journey.start) || !date(journey.end) || journey.start>body.date || journey.end<body.date ||
+            !['general','autocamp','backpacking'].includes(journey.kind) || (journey.origin!==undefined && !string(journey.origin,100)))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
         if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
           !(planTime(stop.endTime) || stop.endTime==='24:00') || stop.time>=stop.endTime ||
@@ -350,7 +354,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied},controller.signal,timing);
+          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }
