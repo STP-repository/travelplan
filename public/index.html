@@ -14,7 +14,7 @@ button:hover{border-color:#16765d;background:#e8f4ed;color:#12634e}
 button.primary{background:#16765d;color:white;border-color:#16765d;font-weight:700}
 button.primary:hover{background:#0f4f3a;border-color:#0f4f3a;color:white}
 button:disabled{opacity:.55;cursor:not-allowed}
-input,select,textarea{width:100%;border:1px solid #d6e1da;border-radius:9px;padding:10px 12px;background:white;min-height:44px}
+input:where(:not([type=checkbox],[type=radio])),select,textarea{width:100%;border:1px solid #d6e1da;border-radius:9px;padding:10px 12px;background:white;min-height:44px}
 textarea{min-height:80px;resize:vertical}
 input:focus,select:focus,textarea:focus{outline:2px solid #16765d;outline-offset:1px}
 [hidden],[style*="display:none"]{display:none!important}
@@ -116,6 +116,13 @@ label>span{display:block;font-weight:600;font-size:14px;margin-bottom:5px;color:
 .chip-label:has(.chip-cb:checked) span,.scope-opt:has(.scope-rb:checked) span{color:inherit}
 .chip-cb{position:absolute;opacity:0;width:1px;height:1px;min-height:0;pointer-events:none}
 .chip-label:focus-within{outline:2px solid #12634e;outline-offset:2px}
+#camping-row .style-group{min-inline-size:0;margin:12px 0;padding:10px 12px 12px;border:1px solid #dce5df;border-radius:12px}
+#camping-row legend{padding:0 6px;font-weight:700}
+#camping-row .style-chips{display:flex;flex-wrap:wrap;gap:8px}
+#camping-row .chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;max-width:100%;padding:6px 12px;border:1px solid #dce5df;border-radius:22px;background:white;cursor:pointer;line-height:1.35}
+#camping-row .chip input[type=checkbox]{flex:none;width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:#16765d}
+#camping-row .chip:has(input:checked){background:#e8f4ed;border-color:#16765d;color:#125541}
+#camping-row .chip:focus-within{outline:2px solid #12634e;outline-offset:2px}
 
 /* ── Scope selector ── */
 .scope-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
@@ -192,6 +199,8 @@ label>span{display:block;font-weight:600;font-size:14px;margin-bottom:5px;color:
 .check-option{display:flex;gap:.55rem;align-items:center;min-height:44px}
 .check-option input{width:18px;min-height:18px;margin:0}
 .check-option span{margin:0}
+#travel-pattern-option:not([hidden]){display:flex;align-items:center;gap:.55rem;min-height:44px}
+#rec-camping-notes{display:grid;gap:12px}
 .rec-weather{margin:0;color:#67766e}
 .rec-duration{margin:0;color:#67766e}
 .rec-select-btn{margin-top:auto;width:100%;padding:10px;font-size:14px;border-radius:10px}

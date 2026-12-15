@@ -53,10 +53,31 @@ for (const [lang,width,height] of [['ko',320,568],['en',1366,768]]) {
 }
 
 test('the home car camping card opens campsite facilities separately from backpacking',async({page})=>{
+  await page.route('**/api/suggestions',route=>route.fulfill({json:{candidates:[],campingNotes:[{
+    location:{name:'캠핑장',latitude:35,longitude:129},backpacking:{status:'unconfirmed',unverifiedSites:[{
+      name:'캠핑장',address:'캠핑장 주소',source:'https://www.gocamping.or.kr/bsite/camp/info/read.do?c_no=1',
+      sourceLabel:'고캠핑',missing:['sea_view','private_toilet'],
+    }]},
+  }]}}));
   await page.goto('/');
   await page.locator('.theme-card[data-theme="autocamp"]').click();
   await page.locator('#wizard-next').click();
   await expect(page.locator('#camping-row input[value="private_toilet"]')).toBeVisible();
   await expect(page.locator('#camping-row input[value="private_shower"]')).toBeVisible();
   await expect(page.locator('#backpack-focus')).toBeHidden();
+  const sea=page.locator('#camping-view-chips input[value="sea_view"]');
+  for (const width of [1440,320]) {
+    await page.setViewportSize({width,height:800});
+    expect((await sea.boundingBox()).width).toBeLessThan(24);
+    const chip=page.locator('#camping-view-chips label').first();
+    expect((await chip.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await sea.focus();
+  await sea.press('Space');
+  await expect(sea).toBeChecked();
+  await page.locator('#wizard-next').click();
+  await page.locator('#generate-btn').click();
+  await expect(page.locator('#rec-camping-notes')).toContainText('확인 필요 · 바다뷰, 개별 화장실');
+  await expect(page.locator('#rec-camping-notes').getByRole('link',{name:'고캠핑'})).toBeVisible();
 });

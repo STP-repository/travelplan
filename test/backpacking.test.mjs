@@ -24,7 +24,7 @@ test('explicit camping conditions survive validation and require official eviden
   const site={name:'official',vehicleVerified:true,facilities:{electricity:'verified'}};
   const unconfirmed=await checkBackpacking(null,center,'ko',options,async()=>[site]);
   assert.deepEqual(unconfirmed.sites,[]);
-  assert.deepEqual(unconfirmed.unverifiedSites,[site]);
+  assert.deepEqual(unconfirmed.unverifiedSites,[{...site,missing:['sea_view']}]);
   const confirmed=await checkBackpacking(null,center,'ko',options,async()=>[{...site,verifiedViews:['sea_view']}]);
   assert.equal(confirmed.status,'found');
 });

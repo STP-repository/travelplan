@@ -32,14 +32,20 @@ function distance(a,b) {
 
 export async function checkBackpacking(provider,center,lang,options,officialCamping) {
   const official=officialCamping ? await officialCamping(center,lang,options) : [];
-  const verified=official.filter(site=>(options.focus!=='island' || site.islandVerified===true) &&
-    (options.focus!=='mountain' || site.mountainVerified===true) &&
-    (!options.ferry || site.ferry===options.ferry) && (!options.difficulty || site.difficulty===options.difficulty) &&
-    (!options.toilet || site.toilets==='yes') &&
-    (options.kind!=='autocamp' || (site.vehicleVerified===true &&
-      options.requiredFacilities.every(facility=>site.facilities?.[facility]==='verified') &&
-      (options.requiredViews ?? []).every(view=>site.verifiedViews?.includes(view)))));
-  const unmatched=official.filter(site=>!verified.includes(site));
+  const evaluated=official.map(site=>({site,missing:[
+    ...(options.focus==='island' && !site.islandVerified?['island']:[]),
+    ...(options.focus==='mountain' && !site.mountainVerified?['mountain']:[]),
+    ...(options.ferry && site.ferry!==options.ferry?['ferry']:[]),
+    ...(options.difficulty && site.difficulty!==options.difficulty?['difficulty']:[]),
+    ...(options.toilet && site.toilets!=='yes'?['toilet']:[]),
+    ...(options.kind==='autocamp'?[
+      ...(!site.vehicleVerified?['vehicle']:[]),
+      ...options.requiredFacilities.filter(facility=>site.facilities?.[facility]!=='verified'),
+      ...(options.requiredViews ?? []).filter(view=>!site.verifiedViews?.includes(view)),
+    ]:[]),
+  ]}));
+  const verified=evaluated.filter(entry=>!entry.missing.length).map(entry=>entry.site);
+  const unmatched=evaluated.filter(entry=>entry.missing.length).map(({site,missing})=>({...site,missing}));
   if (!provider?.backpackingSearch) return {status:verified.length?'found':unmatched.length?'unconfirmed':'unavailable',sites:verified,
     ...(unmatched.length?{unverifiedSites:unmatched}:{})};
   try {

@@ -822,7 +822,7 @@ async function fetchSuggestions(start, end,more=false) {
       retry.hidden=false;
     } else if (data.incomplete) byId('rec-status').textContent = t('recPartial');
     else byId('rec-status').textContent = '';
-    renderCandidates(start, end);
+    renderCandidates(start, end,Boolean(data.campingNotes?.length));
     byId('rec-camping-notes').innerHTML=(data.campingNotes ?? []).map(({location,backpacking:data})=>
       `<section class="panel"><h3>${esc(location.name)}</h3>${renderBackpacking(data,location,start,end)}</section>`
     ).join('');
@@ -839,7 +839,7 @@ async function fetchSuggestions(start, end,more=false) {
   }
 }
 
-function renderCandidates(start, end) {
+function renderCandidates(start, end,hasCampingNotes=false) {
   galleryObserver?.disconnect();
   galleryObserver=new IntersectionObserver(entries=>{
     for (const entry of entries) {
@@ -849,7 +849,7 @@ function renderCandidates(start, end) {
     }
   },{rootMargin:'180px'});
   if (!candidates.length) {
-    byId('rec-grid').innerHTML = `<p class="muted">${t('recEmpty')}</p>`;
+    byId('rec-grid').innerHTML = `<p class="muted">${hasCampingNotes?(lang==='ko'?'모든 필수 조건이 확인된 야영장은 없습니다. 아래에서 후보별 확인 항목을 볼 수 있습니다.':'No campsite has every requirement verified. Review the outstanding checks below.'):t('recEmpty')}</p>`;
     return;
   }
   const nights = Math.round((new Date(end) - new Date(start)) / 86400000);
@@ -995,9 +995,18 @@ function renderBackpacking(data,location,start,end) {
     const key={transit:'backpackTransit',walking:'backpackWalking',driving:'backpackDrive'}[mode];
     return `<a href="https://www.google.com/maps/dir/?${esc(params)}" target="_blank" rel="noopener">${t(key)}</a>`;
   }).join(' · ');
-  if (data.status!=='found') return `<p>${t(data.status==='unavailable'?'backpackUnavailable':'backpackUnconfirmed')}</p>
-    ${data.unverifiedSites?.length?`<h3>${t('unverifiedCamp')}</h3><ul>${data.unverifiedSites.map(site=>`<li><a href="${esc(site.source)}" target="_blank" rel="noopener">${esc(site.name)}</a>${site.booking?.url?` · <a href="${esc(site.booking.url)}" target="_blank" rel="noopener">${t('backpackCheckBooking')}</a>`:''}</li>`).join('')}</ul>`:''}
-    <p>${routes(location)}</p><p>${t('backpackRouteNote')}</p>`;
+  if (data.status!=='found') {
+    const labels=lang==='ko'?{mountain:'산·트레일',difficulty:'도보 난이도',ferry:'배편',vehicle:'차량 진입',toilet:'화장실'}:
+      {mountain:'Mountain or trail',difficulty:'Walking difficulty',ferry:'Ferry',vehicle:'Vehicle access',toilet:'Toilets'};
+    for (const input of byId('camping-row').querySelectorAll('input[type=checkbox]')) labels[input.value]=input.nextElementSibling.textContent;
+    const sites=data.unverifiedSites ?? [];
+    return sites.length?`<ul>${sites.map(site=>`<li>
+      <a href="${esc(site.source)}" target="_blank" rel="noopener">${esc(site.name===location.name ? (site.sourceLabel ?? 'OpenStreetMap') : site.name)}</a>
+      ${site.address?`<p>${esc(site.address)}</p>`:''}
+      <p>${site.missing?.length?`${lang==='ko'?'확인 필요':'To verify'} · ${esc(site.missing.map(key=>labels[key] ?? key).join(', '))}`:t('unverifiedCamp')}</p>
+      ${site.booking?.url?`<a href="${esc(site.booking.url)}" target="_blank" rel="noopener">${t('backpackCheckBooking')}</a>`:''}
+      <p>${routes(site)}</p></li>`).join('')}</ul>`:`<p>${t(data.status==='unavailable'?'backpackUnavailable':'backpackUnconfirmed')}</p><p>${routes(location)}</p>`;
+  }
   return `<section><h3>${t('backpackSites')}</h3>${data.sites.map(site=>`
     <div class="backpack-site">
       <a href="${esc(site.source)}" target="_blank" rel="noopener">${esc(site.name)} · ${esc(site.sourceLabel ?? 'OpenStreetMap')}</a>

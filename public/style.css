@@ -49,8 +49,9 @@ body[data-itinerary-view] .intro{display:none}
 label{display:grid;gap:.3rem;font-weight:650;min-width:0}
 form,.entry{display:grid;gap:.8rem}
 .dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
-button,input,select,textarea{font:inherit;color:inherit;border:1px solid #dce5df;border-radius:10px;background:white;padding:.45rem .6rem;min-height:44px;max-width:100%}
-input,select,textarea{width:100%;min-width:0;border-color:#d6e1da;border-radius:9px}
+button,input:where(:not([type=checkbox],[type=radio])),select,textarea{font:inherit;color:inherit;border:1px solid #dce5df;border-radius:10px;background:white;padding:.45rem .6rem;min-height:44px;max-width:100%}
+input:where(:not([type=checkbox],[type=radio])),select,textarea{width:100%;min-width:0;border-color:#d6e1da;border-radius:9px}
+input:is([type=checkbox],[type=radio]){accent-color:var(--green)}
 button{cursor:pointer;white-space:normal;overflow-wrap:anywhere}
 .primary{background:var(--green);color:white;border-color:var(--green)}
 .primary:hover{background:#0f4f3a;border-color:#0f4f3a;color:white}

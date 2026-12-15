@@ -1301,9 +1301,8 @@ let mapController;
 const mapRouteCache=new Map();
 const validMapPoint=p=>Number.isFinite(p?.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p?.longitude)&&Math.abs(p.longitude)<=180;
 function refreshLeafletSize(){if(leafletMap)requestAnimationFrame(()=>leafletMap.invalidateSize());}
-function mapStatus(container,message){
-  let el=container.parentElement.querySelector('[data-map-status]');
-  if(!el){el=node('p');el.dataset.mapStatus='';el.setAttribute('role','status');container.after(el);}
+function mapStatus(message){
+  const el=byId('itinerary-route-status');
   el.textContent=message;el.hidden=!message;
 }
 function mapStops(stops){
@@ -1325,7 +1324,7 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
   const revision=++mapRevision;
   mapController?.abort();
   const controller=mapController=new AbortController();
-  if(!window.L){mapStatus(container,lang==='ko'?'지도 라이브러리를 불러오지 못했습니다. 아래 Google 지도 링크를 이용하세요.':'Map library could not load. Use the Google Maps link below.');return;}
+  if(!window.L){mapStatus(lang==='ko'?'지도 라이브러리를 불러오지 못했습니다. 아래 Google 지도 링크를 이용하세요.':'Map library could not load. Use the Google Maps link below.');return;}
   if(!leafletMap){
     leafletMap=L.map(container,{zoomControl:true,scrollWheelZoom:true});
     const tiles=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
@@ -1367,9 +1366,9 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
   }
   const withCoords=filtered.filter(s=>openMapPlace(s)&&validMapPoint(s));
   if(!withCoords.length){
-    if(filtered.some(s=>!openMapPlace(s))){mapStatus(container,lang==='ko'?'Google 장소는 Google 지도 길찾기에서 확인하세요.':'View Google places using Google Maps directions.');if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);refreshLeafletSize();return;}
+    if(filtered.some(s=>!openMapPlace(s))){mapStatus(lang==='ko'?'Google 장소는 Google 지도 길찾기에서 확인하세요.':'View Google places using Google Maps directions.');if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);refreshLeafletSize();return;}
     if(validMapPoint(location))leafletMap.setView([location.latitude,location.longitude],11);
-    mapStatus(container,lang==='ko'?'방문 장소 좌표가 확인되면 경로가 표시됩니다.':'Routes appear when stop coordinates are available.');
+    mapStatus(lang==='ko'?'방문 장소 좌표가 확인되면 경로가 표시됩니다.':'Routes appear when stop coordinates are available.');
     refreshLeafletSize();return;
   }
   const dates=[...new Set(all.map(s=>s.date))].sort();
@@ -1395,7 +1394,7 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
   }
   leafletMap.fitBounds(bounds,{padding:[24,24],maxZoom:15});
   refreshLeafletSize();
-  mapStatus(container,segments.length?(lang==='ko'?'실제 이동 경로 확인 중…':'Checking actual routes…'):'');
+  mapStatus(segments.length?(lang==='ko'?'실제 이동 경로 확인 중…':'Checking actual routes…'):'');
   void (async()=>{
     let unavailable=filtered.filter(s=>!openMapPlace(s)||!validMapPoint(s)).length;
     for(const {prev,stop,color} of segments){
@@ -1424,7 +1423,7 @@ function updateItineraryLeafletMap(container,stops,location,filterDay){
       const label=node('span',Number.isFinite(route.distanceMeters)&&Number.isFinite(route.seconds)?(route.distanceMeters/1000).toFixed(1)+' km · '+Math.round(route.seconds/60)+' '+t('minutes'):'');
       line.bindTooltip(label,{sticky:true}).addTo(leafletMap);leafletLayers.push(line);
     }
-    if(revision===mapRevision)mapStatus(container,unavailable?(lang==='ko'?unavailable+'개 구간의 실제 경로를 확인하지 못했습니다. Google 지도 길찾기를 이용하세요.':unavailable+' route segments unavailable. Use Google Maps directions.'):'');
+    if(revision===mapRevision)mapStatus(unavailable?(lang==='ko'?unavailable+'개 구간의 실제 경로를 확인하지 못했습니다. Google 지도 길찾기를 이용하세요.':unavailable+' route segments unavailable. Use Google Maps directions.'):'');
   })();
 }
 
