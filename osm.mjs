@@ -114,6 +114,7 @@ function place(row,lang,zone){
    id:'osm_'+row.type+'_'+row.id+'_'+zone,name,latitude,longitude,sourceKind:'osm',source:'https://www.openstreetmap.org/'+row.type+'/'+row.id,
    address:[tags['addr:housenumber'],tags['addr:street'],tags['addr:city'],tags['addr:postcode']].filter(x=>typeof x==='string').join(' ').slice(0,500),
    types,localities:[],regular:hours(tags.opening_hours),openingHoursText:string(tags.opening_hours),
+   description:string(tags['description:'+lang]??tags.description),parking:tags.parking==='yes' || tags.parking==='no'?tags.parking:undefined,
    ...(servesFood?{foodVenue:true,cuisine:string(tags.cuisine),menu:website(tags['website:menu']??tags['menu:url'])}:{}),
    phone:string(tags['contact:phone']??tags.phone),website:website(tags['contact:website']??tags.website),attributions:[],
    ...(wikimediaPage?{wikimediaPage}:{}),
@@ -235,6 +236,14 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
  }
  return {
    supportsTravelMode:mode=>Object.hasOwn(profiles,mode),
+   async transitAccess(center,lang){
+     const around='nwr(around:8000,'+center.latitude+','+center.longitude+')["name"]';
+     const selectors=['["railway"="station"]','["amenity"="bus_station"]','["amenity"="ferry_terminal"]'];
+     const results=await request('('+selectors.map(selector=>around+selector+';').join('')+');out center 24;',lang,region(center),true);
+     return results.sort((a,b)=>Math.hypot(a.latitude-center.latitude,(a.longitude-center.longitude)*Math.cos(center.latitude*Math.PI/180))-
+       Math.hypot(b.latitude-center.latitude,(b.longitude-center.longitude)*Math.cos(center.latitude*Math.PI/180)))
+       .slice(0,4).map(({name,latitude,longitude,source})=>({name,latitude,longitude,source}));
+   },
    search:(query,_destination,lang,center)=>search(query,center,lang),
    recommendationSearch:async(query,center,lang,type)=>{
      const near=await search(query,center,lang,type,true,2200,true);

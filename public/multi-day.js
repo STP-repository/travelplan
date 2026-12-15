@@ -20,7 +20,7 @@ export function initMultiDay(ui) {
   const profileMap=new Map();
   const selected=new Set();
   let journeyKind='general';
-  let tripDesign;
+  const tripDesigns=new Map();
   const previews=new Map();
   let active;
   let copied;
@@ -359,6 +359,16 @@ export function initMultiDay(ui) {
         const reviewNeeded=entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy'].includes(issue.key));
         if (reviewNeeded) panel.append(node('p',getLang()==='ko'?'부분 일정 · 장소 또는 이동 경로 확인 필요':'Partial itinerary · Some places or routes need verification'));
         const activities=entry.result.activities ?? [];
+        if (entry.result.access?.length) {
+          const access=node('details');
+          access.append(node('summary',getLang()==='ko'?'주변 역·터미널·선착장 · 운행 미확인':'Nearby stations and terminals · Services unverified'));
+          for (const stop of entry.result.access) {
+            const link=node('a',stop.name);link.href=stop.source;link.target='_blank';link.rel='noopener';
+            access.append(link,node('br'));
+          }
+          panel.append(access);
+        }
+        const timedCards=[];
         if (!entry.result.visits.length && !activities.length) panel.append(translated('p','draftEmpty'));
         for(const visit of entry.result.visits){
           const card=placeCard(visit.place);
@@ -372,13 +382,15 @@ export function initMultiDay(ui) {
               number.format(visit.transfer.seconds/60)+' '+t('minutes')));
             for(const warning of visit.transfer.warnings ?? []) card.append(node('p',warning));
           }
-          panel.append(card);
+          timedCards.push({time:visit.time,card});
         }
         for (const activity of activities) {
           const card=node('div');card.className='provider-result';
-          card.append(node('p',`${activity.time} – ${activity.endTime}`),node('strong',activity.name),node('p',activity.location));
-          panel.append(card);
+          card.append(node('p',`${activity.time} – ${activity.endTime}`),node('strong',activity.name));
+          if (activity.location) card.append(node('p',activity.location));
+          timedCards.push({time:activity.time,card});
         }
+        panel.append(...timedCards.sort((a,b)=>a.time.localeCompare(b.time)).map(entry=>entry.card));
         const warnings=entry.result.warnings;
         const missing=warnings.filter(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot'].includes(issue.key));
         if (missing.length) {
@@ -468,13 +480,21 @@ export function initMultiDay(ui) {
       const designInput={
         ...journey,destination:location.name,mode:profile(days[0]).mode,lang:getLang(),
         preferences:[profile(days[0]).preferences || tripPreferences,(ui.getTravelStyles?.() ?? []).join(', ')].filter(Boolean).join('\n').slice(0,1200),
+        context:ui.getJourneyContext?.() ?? {},
       };
-      const designKey=JSON.stringify([location.id,designInput]);
-      const summary=tripDesign?.key===designKey?tripDesign.plan:
-        await provider('journey-design',{},signalController.signal,designInput,23000).catch(()=>null);
-      if (summary && !signalController.signal.aborted) tripDesign={key:designKey,plan:summary};
-      for (const date of days) {
+      let summary;
+      for (const [index,date] of days.entries()) {
         if (signalController.signal.aborted) break;
+        if (index%5===0) {
+          const dateProfiles=days.slice(index,index+5).map(profile).filter(day=>parseDayProfile(day,{complete:true})).map(({date,first,last,mode,preferences})=>({date,first,last,mode,preferences}));
+          const payload={...designInput,dateProfiles};
+          const key=JSON.stringify([location.id,payload]);
+          summary=tripDesigns.get(key) ?? await provider('journey-design',{},signalController.signal,payload,23000).catch(()=>null);
+          if (summary && !signalController.signal.aborted) {
+            if (tripDesigns.size>=12) tripDesigns.delete(tripDesigns.keys().next().value);
+            tripDesigns.set(key,summary);
+          }
+        }
         let replacement;
         let occupied;
         if (existingDate(date)) {
@@ -497,7 +517,7 @@ export function initMultiDay(ui) {
           const effectivePrefs=preferences.trim() || globalPrefs;
           const foodTypes=ui.getFoodTypes?.() ?? [];
           const styles=ui.getTravelStyles?.() ?? [];
-          const phase=summary?.[date===journey.start?'outbound':date===journey.end?'return':'stay'];
+          const phase=summary?.days?.find(day=>day.date===date) ?? summary?.[date===journey.start?'outbound':date===journey.end?'return':'stay'];
           const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences:effectivePrefs,mode,limit,
             profile:day,lang:getLang(),exclude:used,journey,...(summary?{design:summary}:{}),...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
           if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,phase,designUnavailable:!summary,

@@ -96,6 +96,7 @@ Object.assign(messages.ko,{
   draftInvalidSlot:'요청 시간 안에 배치할 수 없는 제안을 제외했습니다.',
   draftNoPlace:'선택 지역에서 장소를 확인하지 못했습니다.',draftNoHours:'방문 시간 전체의 영업을 확인하지 못했습니다.',
   draftPlaceError:'장소 조회에 실패했습니다.',draftNoTransfer:'지정한 이동수단의 경로를 확인하지 못했거나 이동할 시간이 부족합니다.',
+  draftActivityConflict:'요리·휴식 등 계획한 활동이 다른 일정이나 가능 시간과 충돌했습니다.',
   datedHours:'해당 날짜의 영업시간에 포함됩니다.',usualHours:'통상 영업시간에 포함됩니다. 휴일에는 달라질 수 있습니다.',
 });
 Object.assign(messages.en,{
@@ -111,6 +112,7 @@ Object.assign(messages.en,{
   draftInvalidSlot:'A suggested stop fell outside your timing constraints and was skipped.',
   draftNoPlace:'No place could be confirmed in the selected area.',draftNoHours:'Opening hours could not be confirmed for the full visit.',
   draftPlaceError:'The place lookup failed.',draftNoTransfer:'The route could not be confirmed for this mode, or there was not enough time.',
+  draftActivityConflict:'A planned activity conflicted with another activity or with the available time.',
   datedHours:'Within published opening hours for this date.',usualHours:'Within regular opening hours. Holiday hours may differ.',
 });
 Object.assign(messages.ko,{
@@ -600,6 +602,10 @@ function placeCard(place) {
   area.className = 'provider-result';
   area.append(node('strong',place.name));
   if (place.address) area.append(node('p',place.address));
+  if (place.description) area.append(node('p',place.description));
+  if (place.openingHoursText) area.append(node('p',(lang==='ko'?'등록된 영업시간 · ':'Listed hours · ')+place.openingHoursText));
+  if (place.parking) area.append(node('p',lang==='ko'?(place.parking==='yes'?'주차 가능으로 등록됨':'주차 불가로 등록됨'):
+    (place.parking==='yes'?'Parking listed':'No parking listed')));
   if (place.foodVenue || place.cuisine || place.menu) {
     area.append(node('p',place.cuisine?(lang==='ko'?'등록된 음식 종류 · ':'Listed cuisine · ')+place.cuisine.replaceAll(';',', '):place.dishes?.length?(lang==='ko'?'공식 메뉴에 게시된 음식':'Published menu items'):
       (lang==='ko'?'대표 메뉴 및 인기 메뉴 미확인':'Signature and popular dishes are unverified')));
@@ -2113,6 +2119,14 @@ const multiDay=initMultiDay({
   getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
   getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
   getOrigin:()=>current?.data.tripDetails?.origin,
+  getJourneyContext:()=>{
+    const details=current?.data.tripDetails ?? {};
+    const preferences=current?.data.travelPreferences ?? {};
+    const {departureTime,returnTime,maxTravelHours,accommodation,mustVisit,exclude}=details;
+    const {foodTypes,styles,analysis}=preferences;
+    return {departureTime,returnTime,maxTravelHours,accommodation,mustVisit,exclude,foodTypes,styles,
+      ...(analysis?{people:analysis.people,budget:analysis.budget,currency:analysis.currency,food:analysis.food,required:analysis.required.slice(0,500),excluded:analysis.excluded.slice(0,500)}:{})};
+  },
   occupiedForDate,
   replacementSignature:date=>{
     const rows=stopRowsForDate(date);
@@ -2132,7 +2146,7 @@ const multiDay=initMultiDay({
   },
   previewPhoto:itineraryView ? addItineraryPhoto : undefined,
   overlapsVisit:visit=>occupiedForDate(visit.date)?.some(stop=>stop.time<visit.endTime && visit.time<stop.endTime) ?? true,
-  acceptActivity:({location:base,...activity})=>addStop({...activity,notes:base}),
+  acceptActivity:({location:base,...activity})=>addStop({...activity,notes:base ?? ''}),
   accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,activityKind:visit.activityKind,
     protection:visit.protection,name:notes || p.sourceKind==='official'?p.name:'',notes,
     ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});},

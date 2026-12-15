@@ -15,8 +15,9 @@ test('Pyeongchang December 31 camping uses the trip design for shopping and cook
  const design=await designJourney(async({name})=>{
    assert.equal(name,'travel_overview');
    return {outbound:{focus:'평창 입실과 캠핑 요리',tasks:['shopping','camp_setup','camp_cooking']},
-     stay:{focus:'캠핑장 휴식',tasks:['rest']},return:{focus:'정리와 귀가',tasks:['camp_checkout','return']}};
- },{...journey,destination:location.name});
+     stay:{focus:'캠핑장 휴식',tasks:['rest']},return:{focus:'정리와 귀가',tasks:['camp_checkout','return']},
+     days:[{date:journey.start,focus:'평창 입실과 캠핑 요리',tasks:['shopping','camp_setup','camp_cooking'],blocks:[{kind:'camp_cooking',start:'16:30',minutes:35}]}]};
+ },{...journey,destination:location.name,dateProfiles:[{date:journey.start}]});
  const found=[];
  const engine=makePlanner({planningSearch:async(_query,_location,_lang,type)=>{
    found.push(type);return [venue(type,{types:[type],nearby:true})];
@@ -28,7 +29,8 @@ test('Pyeongchang December 31 camping uses the trip design for shopping and cook
    occupied:[{time:'15:00',endTime:'16:00'}],profile:{style:'',slots:{}}});
  assert.ok(found.includes('food_shop'));
  assert.deepEqual(result.activities.map(activity=>activity.activityKind),['camp_cooking']);
- assert.ok(result.activities[0].time>='16:00');
+ assert.equal(result.activities[0].time,'16:30');
+ assert.equal(result.activities[0].endTime,'17:05');
 });
 
 test('mixed food, sightseeing and rest recover real activities when the model proposes only lunch',async()=>{

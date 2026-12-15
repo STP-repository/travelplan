@@ -325,14 +325,19 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         return send(200,await rate(base,quote));
       }
       if (req.method === 'POST' && pathname === '/api/journey-design') {
-        const {destination,start,end,preferences,mode,lang,origin,kind}=await readBody(req);
+        const {destination,start,end,preferences,mode,lang,origin,kind,dateProfiles=[],context={}}=await readBody(req);
         if (!string(destination,240) || !date(start) || !date(end) || start>end || !['ko','en'].includes(lang) ||
             !travelModes.includes(mode) || !['general','autocamp','backpacking'].includes(kind) ||
             typeof preferences!=='string' || preferences.length>1200 || (origin!==undefined && !string(origin,100))) throw fault(400,'draftInput');
+        if (!Array.isArray(dateProfiles) || dateProfiles.length>7 || new Set(dateProfiles.map(item=>item?.date)).size!==dateProfiles.length ||
+            dateProfiles.some(item=>!item || !date(item.date) || item.date<start || item.date>end || !planTime(item.first) ||
+              !planTime(item.last) || item.first>=item.last || !travelModes.includes(item.mode) ||
+              typeof item.preferences!=='string' || item.preferences.length>1200) || !context || typeof context!=='object' ||
+            Array.isArray(context) || JSON.stringify(context).length>4500) throw fault(400,'draftInput');
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const started=performance.now();
-        const design=await designJourney(ai,{destination,start,end,preferences,mode,lang,origin,kind},controller.signal);
+        const design=await designJourney(ai,{destination,start,end,preferences,mode,lang,origin,kind,dateProfiles,context},controller.signal);
         timing.mark('journey_design',started);
         if (!design) throw fault(502,'aiError');
         if (!res.destroyed) return send(200,design);

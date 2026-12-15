@@ -6,16 +6,25 @@ import { recommendationPurpose } from './recommendation-purpose.mjs';
 const foodTypes=new Set(['restaurant','meal_takeaway','fast_food_restaurant','cafe','food_court',...Object.keys(nutrition)]);
 const activityTypes=new Set(['attraction','tourist_attraction','national_park','amusement_park','zoo',...Object.keys(activities).filter(type=>type!=='cafe')]);
 const phases=['outbound','stay','return'];
-const phaseTasks=['departure','travel','lodging_checkin','lodging_checkout','camp_setup','camp_checkout','camp_cooking','shopping','sightseeing','experience','meal','rest','sleep','return'];
+const phaseTasks=['departure','travel','lodging_checkin','lodging_checkout','camp_checkin','camp_setup','camp_checkout','camp_cooking','shopping','sightseeing','experience','meal','rest','sleep','return'];
+const localActivities=['camp_cooking','rest','sleep'];
 
 export async function designJourney(request,input,signal) {
   const phase={type:'object',additionalProperties:false,required:['focus','tasks'],properties:{
     focus:{type:'string'},tasks:{type:'array',maxItems:7,items:{type:'string',enum:phaseTasks}},
   }};
-  const plan=await request({name:'travel_overview',input,signal,schema:{type:'object',additionalProperties:false,required:phases,
-    properties:Object.fromEntries(phases.map(key=>[key,phase]))},instructions:
-      'Design the complete trip before daily search. Link outbound travel, overnight stays and return. For a same-day trip put all required tasks in outbound. Respect timing, exclusions, user priorities, named base and meal preferences. Include shopping or camp cooking only if appropriate. Give each phase a concise goal in the requested language. Do not claim any service, access, hours, or reservation is verified.'});
-  return parseJourneyDesign(plan);
+  const day={type:'object',additionalProperties:false,required:['date','focus','tasks','blocks'],properties:{...phase.properties,
+    date:{type:'string'},blocks:{type:'array',maxItems:3,items:{type:'object',additionalProperties:false,
+      required:['kind','start','minutes'],properties:{kind:{type:'string',enum:localActivities},start:{type:'string'},minutes:{type:'integer'}}}},
+  }};
+  const properties=Object.fromEntries(phases.map(key=>[key,phase]));
+  if (input.dateProfiles?.length) properties.days={type:'array',minItems:input.dateProfiles.length,maxItems:input.dateProfiles.length,items:day};
+  const plan=await request({name:'travel_overview',input,signal,schema:{type:'object',additionalProperties:false,required:Object.keys(properties),properties},instructions:
+      'Design the whole trip before daily search. Link departure, travel, overnight stays and return. Respect stated dates, transport, budget, excluded activities, named base, and each date profile. For supplied dates give distinct concise goals and ordered tasks. Propose local time and duration only for activities at an already chosen base, or a flexible rest block; do not add sleep if hours or lodging are unknown. Include cooking only when appropriate, at a time chosen for that day. Do not claim any service, access, price, hours or booking is verified.'});
+  const parsed=parseJourneyDesign(plan);
+  if (input.dateProfiles?.length && (!parsed?.days || parsed.days.length!==input.dateProfiles.length ||
+      parsed.days.some((entry,index)=>entry.date!==input.dateProfiles[index].date))) return null;
+  return parsed;
 }
 
 export function parseJourneyDesign(plan) {
@@ -26,6 +35,21 @@ export function parseJourneyDesign(plan) {
     if (!entry || typeof entry.focus!=='string' || !entry.focus.trim() || entry.focus.length>180 ||
         !Array.isArray(entry.tasks) || entry.tasks.length>7 || entry.tasks.some(task=>!phaseTasks.includes(task))) return null;
     result[key]={focus:entry.focus.trim(),tasks:[...new Set(entry.tasks)]};
+  }
+  if (plan.days!==undefined) {
+    if (!Array.isArray(plan.days) || !plan.days.length || plan.days.length>7) return null;
+    const dates=new Set();
+    result.days=[];
+    for (const day of plan.days) {
+      if (!/^\d{4}-\d{2}-\d{2}$/u.test(day?.date) || dates.has(day.date) || typeof day.focus!=='string' ||
+          !day.focus.trim() || day.focus.length>180 || !Array.isArray(day.tasks) || day.tasks.length>7 ||
+          day.tasks.some(task=>!phaseTasks.includes(task)) || !Array.isArray(day.blocks) || day.blocks.length>3 ||
+          day.blocks.some(block=>!block || !localActivities.includes(block.kind) || !day.tasks.includes(block.kind) ||
+            !planTime(block.start) || !Number.isInteger(block.minutes) || block.minutes<15 || block.minutes>480)) return null;
+      dates.add(day.date);
+      result.days.push({date:day.date,focus:day.focus.trim(),tasks:[...new Set(day.tasks)],
+        blocks:day.blocks.map(({kind,start,minutes})=>({kind,start,minutes}))});
+    }
   }
   return result;
 }
@@ -122,7 +146,8 @@ export function makePlanner(maps,request,openMaps=maps) {
     const journey=input.journey;
     const primaryPurpose=journey?.kind==='backpacking'?'backpacking':journey?.kind==='autocamp' || preferences.startsWith('Camping base:')?'autocamp':purposeInfo.primary;
     const travelPhase=journey?(journey.start===journey.end?'day_trip':date===journey.start?'outbound':date===journey.end?'return':'stay'):null;
-    const phasePlan=input.design?.[travelPhase==='day_trip'?'outbound':travelPhase];
+    const datedPlan=input.design?.days?.find(day=>day.date===date);
+    const phasePlan=datedPlan ?? input.design?.[travelPhase==='day_trip'?'outbound':travelPhase];
     const effectiveLimit=limit;
     const purposes=[primaryPurpose,...purposeInfo.secondary];
     const activityNeeds=[...(purposes.includes('sightseeing')?['tourist_attraction']:[]),...(purposes.includes('rest')?['park']:[])];
@@ -134,8 +159,8 @@ export function makePlanner(maps,request,openMaps=maps) {
         if (rules[slot].kind==='auto') rules[slot]={...rules[slot],kind:'select',choices:[activityNeeds.shift()],planned:true};
       }
     }
-    const cooking=primaryPurpose==='autocamp' && phasePlan?.tasks.includes('camp_cooking');
-    if (rules && cooking && rules.dinner.kind==='auto') rules.dinner={...rules.dinner,kind:'skip'};
+    const cooking=primaryPurpose==='autocamp' && phasePlan?.blocks?.some(block=>block.kind==='camp_cooking');
+    if (rules && cooking && rules.dinner.kind==='auto' && !phasePlan.tasks.includes('meal')) rules.dinner={...rules.dinner,kind:'skip'};
     const weekday=new Date(date).getUTCDay();
     const usedNames=new Set(exclude.map(id=>officialPlace(id,lang)?.name).filter(Boolean));
     const verifiedNames=officialPlanningNames(location,lang).filter(name=>!usedNames.has(name));
@@ -194,6 +219,8 @@ export function makePlanner(maps,request,openMaps=maps) {
     const warnings=[];
     const routeSupported=maps.supportsTravelMode?.(mode)!==false;
     if (!routeSupported) warnings.push({key:'draftNoTransfer'});
+    const accessSearch=mode==='TRANSIT' && journey && date===journey.start && openMaps.transitAccess
+      ? openMaps.transitAccess(location,lang).catch(()=>[]) : null;
     let lastTime=first;
     const slots=[];
     const draftedSlots=new Set();
@@ -419,18 +446,26 @@ export function makePlanner(maps,request,openMaps=maps) {
       }
     }
     const activities=[];
-    if (cooking) {
-      const intervals=[...occupied,...accepted];
-      for (let time=Math.max(minute(first),17*60);time+45<=minute(last);time+=15) {
-        const start=clock(time),end=clock(time+45);
-        if (intervals.some(entry=>start<entry.endTime&&end>entry.time)) continue;
-        activities.push({date,time:start,endTime:end,activityKind:'camp_cooking',location:location.name,
-          name:lang==='ko'?'캠핑장 요리 및 식사':'Cook and eat at the campsite'});
-        break;
+    const labels={camp_cooking:['캠핑장 요리 및 식사','Cook and eat at the campsite'],rest:['휴식','Rest'],sleep:['취침 준비','Prepare for sleep']};
+    for (const block of datedPlan?.blocks ?? []) {
+      if ((block.kind==='camp_cooking' && !cooking) || (block.kind==='sleep' && !['autocamp','backpacking'].includes(primaryPurpose))) continue;
+      const reserved=[...occupied,...accepted,...activities];
+      const fits=time=>{
+        const start=clock(time),end=clock(time+block.minutes);
+        return start>=first && time+block.minutes<=minute(last) && !reserved.some(entry=>start<entry.endTime&&end>entry.time);
+      };
+      const preferred=minute(block.start);
+      const offsets=block.kind==='sleep'?[0]:[0,15,-15,30,-30,45,-45,60,-60];
+      const adjusted=offsets.map(offset=>preferred+offset).find(fits);
+      if (adjusted===undefined) {
+        warnings.push({key:'draftActivityConflict'});
+        continue;
       }
-      if (!activities.length) warnings.push({key:'dayUnmetSlot',slot:'dinner'});
+      activities.push({date,time:clock(adjusted),endTime:clock(adjusted+block.minutes),activityKind:block.kind,
+        ...(block.kind==='rest'?{}:{location:location.name}),name:labels[block.kind][lang==='ko'?0:1]});
     }
     timing?.mark('assembly_and_checks',checksStarted);
-    return {visits:accepted,warnings,...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
+    const access=await accessSearch;
+    return {visits:accepted,warnings,...(access?.length?{access}:{}),...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
   };
 }
