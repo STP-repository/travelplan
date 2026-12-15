@@ -95,7 +95,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     const rules=rulesForProfile(profile);
     const purposeInfo=recommendationPurpose({preferences,selectedFoods:input.foodTypes});
     const mealTypes=purposeInfo.foodTypes;
-    const primaryPurpose=purposeInfo.primary;
+    const primaryPurpose=preferences.startsWith('Camping base:')?'backpacking':purposeInfo.primary;
     const effectiveLimit=limit;
     const weekday=new Date(date).getUTCDay();
     const usedNames=new Set(exclude.map(id=>officialPlace(id,lang)?.name).filter(Boolean));

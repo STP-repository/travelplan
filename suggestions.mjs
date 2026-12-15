@@ -235,9 +235,15 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
     const destination=(input.analysis?.destination || stated)?.trim();
     if (input.backpacking && campingDirectory && input.scope!=='overseas') {
       const excluded=new Set(input.excludeLocationIds ?? []);
-      const rows=await campingDirectory({area:destination,kind:input.backpacking.kind,signal,page:destination?1:1+Math.floor(excluded.size/3)}).catch(()=>[]);
+      const page=input.campingPage ?? 1;
+      let directoryResult=await campingDirectory({area:destination,kind:input.backpacking.kind,signal,page}).catch(()=>null);
+      const compatible=site=>input.backpacking.kind==='autocamp'?site.vehicleVerified:site.walkCamping;
+      if (page===1 && directoryResult?.hasMore && !directoryResult.rows.some(compatible)) {
+        directoryResult=await campingDirectory({area:destination,kind:input.backpacking.kind,signal,page:2}).catch(()=>directoryResult);
+        if (directoryResult) input={...input,campingPage:2};
+      }
       signal?.throwIfAborted();
-      const entries=await Promise.all(rows.filter(site=>!excluded.has(site.id) &&
+      const entries=await Promise.all((directoryResult?.rows ?? []).filter(site=>!excluded.has(site.id) &&
         (!destination || site.address.includes(destination.replace(/(?:시|군)$/u,''))) &&
         (input.backpacking.kind==='autocamp'?site.vehicleVerified:site.walkCamping)).map(async site=>{
         const location={id:site.id,name:site.name,region:site.region,latitude:site.latitude,longitude:site.longitude,timezone:'Asia/Seoul',countryCode:'KR'};
@@ -247,9 +253,10 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
           (input.lang==='ko'?'고캠핑에 일반야영장으로 등록되어 있습니다. 도보 접근 경로는 별도 확인이 필요합니다.':'GoCamping lists this as a general campsite. Walking access is unverified.');
         return {location,backpacking:result,reason};
       }));
-      if (entries.length) {
-        const candidates=entries.filter(item=>item.backpacking.status==='found').slice(0,3);
+      if (entries.length || page>1) {
+        const candidates=entries.filter(item=>item.backpacking.status==='found');
         return {candidates,campingNotes:entries.filter(item=>item.backpacking.status!=='found'),incomplete:false,
+          campingPage:input.campingPage ?? page,campingHasMore:Boolean(directoryResult?.hasMore) && page<100,
           ...(destination?{fixedDestination:true}:{})};
       }
     }

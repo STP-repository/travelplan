@@ -16,7 +16,7 @@ export function makeCampingDirectory(fetcher=fetch) {
     const query=area || (kind==='autocamp'?'오토캠핑':'');
     const key=JSON.stringify([query,page]);
     const cached=cache.get(key);
-    if (cached?.until>Date.now()) return cached.rows;
+    if (cached?.until>Date.now()) return cached.result;
     const listing=await read(directory+'list.do?'+new URLSearchParams({searchKrwd:query,pageIndex:String(page)}),signal);
     const ids=[...new Set([...listing.matchAll(/\/bsite\/camp\/info\/read\.do\?c_no=(\d{1,9})/gu)].map(match=>match[1]))].slice(0,5);
     const details=await Promise.allSettled(ids.map(async id=>{
@@ -43,11 +43,13 @@ export function makeCampingDirectory(fetcher=fetch) {
         ...(reservation?{booking:{status:'unknown',url:reservation}}:{})};
     }));
     const rows=details.flatMap(result=>result.status==='fulfilled' && result.value?[result.value]:[]);
+    const hasMore=[...listing.matchAll(/href="[^"<>]*[?&;]pageIndex=(\d+)[^"<>]*"/gu)].some(match=>Number(match[1])>page);
+    const result={rows,hasMore};
     if (rows.length) {
       if (cache.size>=32) cache.delete(cache.keys().next().value);
-      cache.set(key,{rows,until:Date.now()+600000});
+      cache.set(key,{result,until:Date.now()+600000});
     }
-    return rows;
+    return result;
   };
 }
 const entries=[

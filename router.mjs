@@ -378,6 +378,8 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         const {start,end,lang,scope,origin,preferences,exclude,excludeLocationIds=[],mode,travelPreferences,mustVisit} = body;
         const backpacking=body.backpacking===undefined ? undefined : parseBackpacking(body.backpacking);
         if (backpacking===null) throw fault(400,'invalid');
+        const campingPage=body.campingPage ?? 1;
+        if (!Number.isInteger(campingPage) || campingPage<1 || campingPage>100 || (campingPage>1 && !backpacking)) throw fault(400,'invalid');
         const analysis=body.analysis===undefined ? undefined : parseRequestAnalysis(body.analysis);
         if (analysis===null) throw fault(400,'invalid');
         if (!date(start) || !date(end) || start>end || !['ko','en'].includes(lang) ||
@@ -408,7 +410,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
           const summary=summarizeTravelPatterns(saved ?? []);
           if (summary.styles.length || summary.foodTypes.length) travelPattern=summary;
         }
-        const result = await suggest({start,end,lang,scope,origin,preferences:combinedPreferences,exclude,excludeLocationIds,mode,backpacking,analysis,purpose,travelPattern,deferForecast:body.deferForecast===true},controller.signal,timing);
+        const result = await suggest({start,end,lang,scope,origin,preferences:combinedPreferences,exclude,excludeLocationIds,mode,backpacking,campingPage,analysis,purpose,travelPattern,deferForecast:body.deferForecast===true},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }

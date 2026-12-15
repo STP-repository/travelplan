@@ -2382,9 +2382,13 @@ if (itineraryView && current?.permission==='owner' && id && !current.data.stops.
     preview.append(byId('multi-status'),byId('multi-results'));
     byId('itinerary-preview-actions').append(byId('multi-cancel'),byId('multi-apply'));
     preview.hidden=false;
+    if (settings.campNeedsCheck) {
+      const note=node('p',lang==='ko'?'선택한 캠핑장의 미확인 시설과 예약 가능 여부는 공식 안내에서 확인해 주세요. 아래 일정은 검토용 초안입니다.':'Check unverified facilities and availability with the operator. The itinerary below is a draft.');
+      note.className='muted';preview.prepend(note);
+    }
     const prefs=current.data.travelPreferences;
     const request=[
-      settings.camping && 'Keep the selected campsite as the base. Only suggest practical nearby stops fitting the camping trip.',
+      settings.camping && `Camping base: ${settings.campName ?? current.data.destination}. Keep the selected campsite as the base. Suggest practical nearby grocery, walk or scenery stops and meals as needed. Do not replace the campsite, assume a booking, or fill the day with restaurants.`,
       prefs?.analysis?.required && 'Required: '+prefs.analysis.required,
       prefs?.analysis?.excluded && 'Exclude: '+prefs.analysis.excluded,
       prefs?.analysis?.daily && 'Daily requests: '+prefs.analysis.daily,
@@ -2397,7 +2401,7 @@ if (itineraryView && current?.permission==='owner' && id && !current.data.stops.
       sessionStorage.setItem(draftKey+'-started','1');
     });
     retry.hidden=false;
-    if (!settings.camping && !sessionStorage.getItem(draftKey+'-started')) retry.click();
+    if (!sessionStorage.getItem(draftKey+'-started')) retry.click();
   }
 }
 try {

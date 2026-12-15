@@ -9,6 +9,7 @@ let privateStatus = null;
 let myTrips = [];
 let candidates = [];
 const suggestedLocations=new Map();
+let campingPage=1;
 let destResults = [];
 let destTimer = null;
 let suggestController = null;
@@ -696,6 +697,8 @@ async function fetchSuggestions(start, end,more=false) {
   suggestController = new AbortController();
   const activeRequest=suggestController;
   let destinationLocked=false;
+  let moreCamping=false;
+  const requestedCampPage=more?campingPage+1:1;
   const requestStarted=performance.now();
   if (!more) suggestedLocations.clear();
   showRecommend();
@@ -770,7 +773,7 @@ async function fetchSuggestions(start, end,more=false) {
         mode: mode === 0 ? 'auto' : 'custom',
         ...(mode===0 && !backpacking && !byId('travel-pattern-option').hidden && byId('use-travel-pattern').checked
           ? {useTravelPattern:true} : {}),
-        ...(backpacking?{backpacking}:{}),
+        ...(backpacking?{backpacking,...(requestedCampPage>1?{campingPage:requestedCampPage}:{})}:{}),
         ...(analysis?{analysis}:{}),
         ...(styles.length || foodTypes.length ? {travelPreferences: {styles, ...(foodTypes.length?{foodTypes}:{})}} : {}),
       }),
@@ -796,9 +799,11 @@ async function fetchSuggestions(start, end,more=false) {
       return;
     }
     destinationLocked=data.fixedDestination===true;
+    moreCamping=Boolean(data.campingHasMore);
+    if (data.campingPage) campingPage=data.campingPage;
     if (destinationLocked) suggestedLocations.clear();
     const next=received.filter(candidate=>candidate?.location && !suggestedLocations.has(candidate.location.id));
-    if (more && !next.length) {
+    if (more && !next.length && !data.campingNotes?.length) {
       byId('rec-status').textContent=t('recNoMore');
       return;
     }
@@ -812,8 +817,8 @@ async function fetchSuggestions(start, end,more=false) {
       }
       catch {}
     }
-    byId('rec-plan-settings').hidden=!candidates.length;
-    byId('rec-plan-settings').open=Boolean(candidates.length);
+    byId('rec-plan-settings').hidden=!candidates.length && !data.campingNotes?.some(item=>item.backpacking.unverifiedSites?.some(site=>site.vehicleVerified));
+    byId('rec-plan-settings').open=!byId('rec-plan-settings').hidden;
     if (backpacking?.transport==='driving') byId('rec-plan-mode').value='DRIVE';
     if (backpacking?.transport==='transit') byId('rec-plan-mode').value='TRANSIT';
     if (analysis?.localTransport && backpacking?.kind!=='autocamp') byId('rec-plan-mode').value=analysis.localTransport;
@@ -823,9 +828,15 @@ async function fetchSuggestions(start, end,more=false) {
     } else if (data.incomplete) byId('rec-status').textContent = t('recPartial');
     else byId('rec-status').textContent = '';
     renderCandidates(start, end,Boolean(data.campingNotes?.length));
-    byId('rec-camping-notes').innerHTML=(data.campingNotes ?? []).map(({location,backpacking:data})=>
-      `<section class="panel"><h3>${esc(location.name)}</h3>${renderBackpacking(data,location,start,end)}</section>`
+    const campingNotes=data.campingNotes ?? [];
+    byId('rec-camping-notes').innerHTML=campingNotes.map(({location,backpacking:data},index)=>
+      `<section class="panel"><h3>${esc(location.name)}</h3>${renderBackpacking(data,location,start,end,index)}</section>`
     ).join('');
+    for (const button of byId('rec-camping-notes').querySelectorAll('[data-camp-note]')) {
+      const entry=campingNotes[Number(button.dataset.campNote)];
+      const site=entry.backpacking.unverifiedSites[Number(button.dataset.campSite)];
+      button.addEventListener('click',()=>selectCandidate(0,start,end,{candidate:entry,site,button}));
+    }
     performance.measure('travel-suggestions-first-result',{start:requestStarted,end:performance.now()});
     for (const candidate of candidates) {
       if (!candidate.forecast) void loadCardForecast(candidate,start,end,activeRequest.signal);
@@ -835,7 +846,10 @@ async function fetchSuggestions(start, end,more=false) {
     byId('rec-status').textContent = t(err.name==='TimeoutError'?'aiTimeout':err instanceof TypeError?'networkError':'aiError');
     retry.hidden=false;
   } finally {
-    if (activeRequest===suggestController && !activeRequest.signal.aborted) byId('rec-more').hidden=destinationLocked || !suggestedLocations.size;
+    if (activeRequest===suggestController && !activeRequest.signal.aborted) {
+      byId('rec-more').hidden=!moreCamping && (destinationLocked || !suggestedLocations.size);
+      byId('rec-more').textContent=moreCamping?(lang==='ko'?'다른 캠핑장 보기':'More campsites'):t('recMore');
+    }
   }
 }
 
@@ -983,7 +997,7 @@ async function renderCandidateGallery(gallery,candidate) {
   } catch {status.textContent=t('photosMissing');}
 }
 
-function renderBackpacking(data,location,start,end) {
+function renderBackpacking(data,location,start,end,noteIndex) {
   const routeMode=isAutocampMode()?'driving':byId('backpack-transport').value;
   const origin=byId('origin-input').value.trim();
   const routes=place=>['transit','walking','driving'].filter(mode=>routeMode==='any' ||
@@ -1000,11 +1014,12 @@ function renderBackpacking(data,location,start,end) {
       {mountain:'Mountain or trail',difficulty:'Walking difficulty',ferry:'Ferry',vehicle:'Vehicle access',toilet:'Toilets'};
     for (const input of byId('camping-row').querySelectorAll('input[type=checkbox]')) labels[input.value]=input.nextElementSibling.textContent;
     const sites=data.unverifiedSites ?? [];
-    return sites.length?`<ul>${sites.map(site=>`<li>
+    return sites.length?`<ul>${sites.map((site,index)=>`<li>
       <a href="${esc(site.source)}" target="_blank" rel="noopener">${esc(site.name===location.name ? (site.sourceLabel ?? 'OpenStreetMap') : site.name)}</a>
       ${site.address?`<p>${esc(site.address)}</p>`:''}
       <p>${site.missing?.length?`${lang==='ko'?'확인 필요':'To verify'} · ${esc(site.missing.map(key=>labels[key] ?? key).join(', '))}`:t('unverifiedCamp')}</p>
       ${site.booking?.url?`<a href="${esc(site.booking.url)}" target="_blank" rel="noopener">${t('backpackCheckBooking')}</a>`:''}
+      ${isAutocampMode() && noteIndex!==undefined && site.vehicleVerified && Number.isSafeInteger(location.id)?`<p><button type="button" data-camp-note="${noteIndex}" data-camp-site="${index}">${lang==='ko'?'미확인 조건을 남기고 일정 만들기':'Plan with unverified conditions noted'}</button></p>`:''}
       <p>${routes(site)}</p></li>`).join('')}</ul>`:`<p>${t(data.status==='unavailable'?'backpackUnavailable':'backpackUnconfirmed')}</p><p>${routes(location)}</p>`;
   }
   return `<section><h3>${t('backpackSites')}</h3>${data.sites.map(site=>`
@@ -1034,16 +1049,16 @@ function readPlanSettings() {
     {first,last,mode,limit} : null;
 }
 
-async function selectCandidate(idx, start, end) {
-  const c = candidates[idx];
-  if (isAutocampMode() && !c?.backpacking?.sites?.length) {
+async function selectCandidate(idx, start, end, selectedCamp) {
+  const c = selectedCamp?.candidate ?? candidates[idx];
+  if (isAutocampMode() && !selectedCamp?.site && !c?.backpacking?.sites?.length) {
     byId('rec-status').textContent=t('backpackUnconfirmed');
     return;
   }
   const loc = c.location ?? c;
-  const btn = byId('rec-grid').querySelectorAll('.rec-select-btn')[idx];
+  const btn = selectedCamp?.button ?? byId('rec-grid').querySelectorAll('.rec-select-btn')[idx];
   const siteIndex=Number(btn?.closest('.rec-card')?.querySelector('.rec-campsite')?.value ?? 0);
-  const site=c.backpacking?.sites?.[siteIndex];
+  const site=selectedCamp?.site ?? c.backpacking?.sites?.[siteIndex];
   const plan=readPlanSettings();
   if (!plan) {
     byId('rec-status').textContent=t('recPlanInvalid');
@@ -1066,6 +1081,7 @@ async function selectCandidate(idx, start, end) {
     const analysis=confirmedAnalysis();
     const transport=isAutocampMode()?'driving':byId('backpack-transport').value;
     if (site) {
+      if (Number.isFinite(site.latitude) && Number.isFinite(site.longitude)) Object.assign(body.location,{latitude:site.latitude,longitude:site.longitude});
       const notes=[site.address,site.source,site.booking?.url,lang==='ko'?'예약 가능 여부는 공식 예약처에서 확인하세요.':'Confirm availability with the operator.'].filter(Boolean).join('\n');
       const position=Number.isFinite(site.latitude) && Number.isFinite(site.longitude)?{latitude:site.latitude,longitude:site.longitude}:{};
       const stay={name:site.name,notes,protection:'fixed',...position};
@@ -1074,6 +1090,8 @@ async function selectCandidate(idx, start, end) {
       if (transport==='driving') plan.mode='DRIVE';
       if (transport==='transit') plan.mode='TRANSIT';
       plan.camping=true;
+      plan.campName=site.name;
+      plan.campNeedsCheck=Boolean(selectedCamp);
     }
     if (styles.length || foodTypes.length || request || analysis || (c.backpacking && transport!=='any')) {
       body.travelPreferences={styles,request,...(analysis?{analysis}:{}),...(foodTypes.length?{foodTypes}:{}),
