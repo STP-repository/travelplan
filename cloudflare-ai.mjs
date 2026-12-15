@@ -56,8 +56,9 @@ export class AiUsageBudget {
 
 export function makeAiUsage(namespace) {
   if (!namespace) return null;
-  const stub=namespace.get(namespace.idFromName('travelplan-ai-usage'));
+  const id=namespace.idFromName('travelplan-ai-usage');
   return async (path,body)=>{
+    const stub=namespace.get(id);
     const response=await stub.fetch('https://usage.internal/'+path,body?{method:'POST',body:JSON.stringify(body)}:{});
     if (!response.ok) throw fault(503,'aiBusy');
     return response.json();

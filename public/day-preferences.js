@@ -72,22 +72,39 @@ export const tripActivityKinds=['departure','travel','sightseeing','experience',
 export async function refreshAiUsage(lang) {
   const view=document.getElementById('ai-usage');
   if (!view) return;
+  const ko=lang==='ko';
+  const gauge=view.querySelector('progress');
+  const label=view.querySelector('summary span');
+  const detail=view.querySelector('small');
+  const request={};
+  view.aiUsageRequest=request;
+  view.hidden=false;
+  gauge.hidden=true;
+  label.textContent=ko?'AI 사용량':'AI usage';
+  detail.textContent=ko?'사용량 확인 중…':'Checking usage…';
+  view.ontoggle=null;
   try {
-    const response=await fetch('/api/ai-usage',{cache:'no-store',signal:AbortSignal.timeout(3500)});
-    if (response.status!==200) return;
+    const response=await fetch('/api/ai-usage',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+    if (view.aiUsageRequest!==request) return;
+    if (response.status===401) {view.hidden=true;return;}
+    if (response.status!==200) throw new Error('AI usage unavailable');
     const usage=await response.json();
-    if (!Number.isFinite(usage.remaining)) return;
-    const ko=lang==='ko';
+    if (view.aiUsageRequest!==request) return;
+    if (![usage.used,usage.operatingLimit,usage.remaining].every(Number.isFinite) || usage.operatingLimit<=0) throw new Error('Invalid AI usage');
     const number=new Intl.NumberFormat(lang);
     const reset=new Intl.DateTimeFormat(lang,{hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(usage.resetAt));
-    const gauge=view.querySelector('progress');
     gauge.max=usage.operatingLimit;
     gauge.value=usage.used;
     gauge.setAttribute('aria-label',ko?'오늘 AI 사용량':'AI usage today');
-    view.querySelector('small').textContent=ko?`오늘 ${number.format(usage.used)} / ${number.format(usage.operatingLimit)} Neurons 사용·예약 · 잔여 ${number.format(usage.remaining)} · 초기화 ${reset}`:
+    detail.textContent=ko?`오늘 ${number.format(usage.used)} / ${number.format(usage.operatingLimit)} Neurons 사용·예약 · 잔여 ${number.format(usage.remaining)} · 초기화 ${reset}`:
       `${number.format(usage.used)} / ${number.format(usage.operatingLimit)} Neurons used or reserved today · ${number.format(usage.remaining)} left · Resets ${reset}`;
-    view.hidden=false;
-  } catch {}
+    label.textContent='AI';
+    gauge.hidden=false;
+  } catch {
+    if (view.aiUsageRequest!==request) return;
+    detail.textContent=ko?'사용량을 조회할 수 없습니다. 닫았다 다시 열면 재시도합니다.':'Usage unavailable. Close and reopen to retry.';
+    view.ontoggle=()=>{if(view.open) void refreshAiUsage(lang);};
+  }
 }
 export const activities={
   tourist_attraction:['관광 명소','Tourist attraction'],

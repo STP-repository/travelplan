@@ -11,6 +11,20 @@ test('today’s shared AI budget is shown as an accessible meter',async({page})=
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
+test('shared AI budget can recover after an unavailable response',async({page})=>{
+  await page.route('**/api/ai-usage',route=>route.fulfill({json:{used:0,remaining:9000,operatingLimit:9000,resetAt:'2026-12-16T00:00:00Z'}}));
+  await page.route('**/api/ai-usage',route=>route.fulfill({status:503}),{times:1});
+  await page.goto('/');
+  const usage=page.locator('#ai-usage');
+  const summary=usage.locator('summary');
+  await expect(summary).toBeVisible();
+  await expect(usage.locator('small')).toContainText('조회할 수 없습니다');
+  await expect(usage.locator('progress')).toBeHidden();
+  await summary.click();
+  await expect(usage.locator('progress')).toBeVisible();
+  await expect(usage.locator('small')).toContainText('9,000');
+});
+
 test('food theme excludes cities seen in an earlier tab',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('dh-food-rec-history:korea',JSON.stringify([[123,'전주'],[456,'부산'],[789,'순천']])));
   await page.route('**/api/suggestions',route=>route.fulfill({json:{candidates:[]}}));

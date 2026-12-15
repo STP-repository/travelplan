@@ -1,4 +1,4 @@
-const SHELL = 'world-trip-shell-v11';
+const SHELL = 'world-trip-shell-v12';
 const files = ['/planner', '/app.js', '/multi-day.js', '/day-preferences.js', '/style.css', '/brand.css', '/logo.png'];
 self.addEventListener('install',event => {
   event.waitUntil((async () => {
