@@ -1,5 +1,16 @@
 import {expect,test} from '@playwright/test';
 
+test('today’s shared AI budget is shown as an accessible meter',async({page})=>{
+  await page.setViewportSize({width:320,height:700});
+  await page.route('**/api/ai-usage',route=>route.fulfill({json:{used:2250,remaining:6750,operatingLimit:9000,resetAt:'2026-12-16T00:00:00Z'}}));
+  await page.goto('/');
+  const usage=page.locator('#ai-usage');
+  await expect(usage.locator('progress')).toHaveAttribute('value','2250');
+  await usage.locator('summary').click();
+  await expect(usage.locator('small')).toContainText('6,750');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test('food theme excludes cities seen in an earlier tab',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('dh-food-rec-history:korea',JSON.stringify([[123,'전주'],[456,'부산'],[789,'순천']])));
   await page.route('**/api/suggestions',route=>route.fulfill({json:{candidates:[]}}));

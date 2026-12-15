@@ -324,6 +324,7 @@ const form = byId('trip');
 const entries = byId('entries');
 const shareForm = byId('share');
 let lang = localStorage.getItem('trip-language') === 'en' ? 'en' : 'ko';
+void import('./day-preferences.js').then(({refreshAiUsage})=>refreshAiUsage(lang));
 if (!(lang in messages)) lang = 'ko';
 const t = key => messages[lang][key] ?? messages[lang].error;
 let { id, key } = Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
@@ -1784,6 +1785,7 @@ async function loadManagedShares() {
 }
 byId('language').addEventListener('click', () => {
   lang = lang === 'ko' ? 'en' : 'ko';
+  void import('./day-preferences.js').then(({refreshAiUsage})=>refreshAiUsage(lang));
   localStorage.setItem('trip-language',lang);
   clearSearch();
   translate();
@@ -2119,6 +2121,7 @@ const multiDay=initMultiDay({
   getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
   getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
   getOrigin:()=>current?.data.tripDetails?.origin,
+  onGenerationDone:()=>{void import('./day-preferences.js').then(({refreshAiUsage})=>refreshAiUsage(lang));},
   getJourneyContext:()=>{
     const details=current?.data.tripDetails ?? {};
     const preferences=current?.data.travelPreferences ?? {};

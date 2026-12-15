@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {makeCloudflareAI} from '../cloudflare-ai.mjs';
+import {AiUsageBudget,makeCloudflareAI} from '../cloudflare-ai.mjs';
 
 const input={name:'test',instructions:'Extract a city',input:{date:'2099-01-01'},
  schema:{type:'object',properties:{city:{type:'string'}},required:['city']}};
 const account='a'.repeat(32);
+test('the shared ledger caps reservations and reconciles reported tokens',async()=>{
+ let saved;
+ const budget=new AiUsageBudget({storage:{transaction:run=>run({get:()=>structuredClone(saved),put:(_key,value)=>{saved=structuredClone(value);}})}});
+ const call=async(path,body)=>(await budget.fetch(new Request('https://usage.internal/'+path,body?{method:'POST',body:JSON.stringify(body)}:{}))).json();
+ assert.deepEqual(await call('reserve',{id:'first',cost:8900,name:'travel_overview'}),{allowed:true});
+ assert.deepEqual(await call('reserve',{id:'second',cost:200,name:'day_visit_slots'}),{allowed:false});
+ await call('settle',{id:'first',input:1000,output:500});
+ const status=await call('status');
+ assert.equal(status.used,130);
+ assert.equal(status.inputTokens,1000);
+ assert.equal(status.outputTokens,500);
+ assert.equal(status.remaining,8870);
+ assert.equal(status.estimatedTrips,null);
+});
 test('Workers AI binding accepts the chat completion envelope without a REST token',async()=>{
  const call=makeCloudflareAI({AI:{run:async(model,body)=>{
    assert.match(model,/^@cf\//);

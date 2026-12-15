@@ -1,6 +1,6 @@
 import { fault } from './faults.mjs';
 import { officialPlace,officialPlanningMatches,officialPlanningNames } from './official-travel.mjs';
-import { activities, choicesForSlot, dayStyles, meals, nutrition, slotNames } from './public/day-preferences.js';
+import { activities, choicesForSlot, dayStyles, meals, nutrition, scheduledChoices, slotNames } from './public/day-preferences.js';
 import { recommendationPurpose } from './recommendation-purpose.mjs';
 
 const foodTypes=new Set(['restaurant','meal_takeaway','fast_food_restaurant','cafe','food_court',...Object.keys(nutrition)]);
@@ -167,8 +167,13 @@ export function makePlanner(maps,request,openMaps=maps) {
     if (rules && Object.values(rules).every(rule=>['skip','free','transit'].includes(rule.kind))) {
       return {visits:[],warnings:[]};
     }
+    const explicit=scheduledChoices(rules,limit);
+    const programRows=explicit && !preferences.trim() && !input.styles?.length && !mealTypes.length && !phasePlan &&
+      explicit.every(([,rule])=>available.some(window=>rule.first>=window.first && rule.last<=window.last)) ? explicit.map(([slot,rule])=>({
+        slot,choice:rule.choices[0],time:rule.first,endTime:rule.last,query:choicesForSlot(slot)[rule.choices[0]][1],
+      })).sort((a,b)=>a.time.localeCompare(b.time)) : null;
     const aiStarted=performance.now();
-    const proposed=await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
+    const proposed=programRows?{visits:programRows}:await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
       destination:location.name,date,first,last,preferences,maxVisits:effectiveLimit,mode,language:lang,
       ...(journey?{journey,travelPhase}:{}),
       ...(phasePlan?{phasePlan}:{}),
@@ -214,7 +219,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       ...(rules ? ['Return at most one visit per slot. Exclude skip, free and transit slots. Respect every provided window and do not use the time reserved for non-visits.',
         'For a selected slot return one of its supplied place type IDs as choice. For auto slots return an empty choice. Place selected activities before discretionary meals.'] : []),
     ].join(' ')});
-    timing?.mark('draft_ai',aiStarted);
+    timing?.mark(programRows?'draft_program':'draft_ai',aiStarted);
     if (!Array.isArray(proposed?.visits) || proposed.visits.length>effectiveLimit) throw fault(502,'aiError');
     const warnings=[];
     const routeSupported=maps.supportsTravelMode?.(mode)!==false;
@@ -310,7 +315,7 @@ export function makePlanner(maps,request,openMaps=maps) {
           result.value?.some?.(place=>!excluded.has(place.id))) return [];
       return [{index,query:slot.query,type:slot.type ?? '',failure:result.status==='rejected'?'provider_error':'no_new_places'}];
     });
-    if (gaps.length && !signal?.aborted) {
+    if (gaps.length && !signal?.aborted && !programRows) {
       const deadline=AbortSignal.timeout(7500);
       const recoverySignal=signal?AbortSignal.any([signal,deadline]):deadline;
       const tools=['place_search',...(maps.recommendationSearch?['typed_search']:[]),...(openMaps!==maps?['open_map']:[])];

@@ -1,4 +1,4 @@
-import { recommendationFoods } from './day-preferences.js';
+import { recommendationFoods,refreshAiUsage } from './day-preferences.js';
 
 const byId = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -847,6 +847,7 @@ async function fetchSuggestions(start, end,more=false) {
     retry.hidden=false;
   } finally {
     if (activeRequest===suggestController && !activeRequest.signal.aborted) {
+      void refreshAiUsage(lang);
       byId('rec-more').hidden=!moreCamping && (destinationLocked || !suggestedLocations.size);
       byId('rec-more').textContent=moreCamping?(lang==='ko'?'다른 캠핑장 보기':'More campsites'):t('recMore');
     }
@@ -1242,6 +1243,7 @@ function toggleLang() {
 }
 
 function applyLang() {
+  void refreshAiUsage(lang);
   document.documentElement.lang = lang;
   byId('btn-home').textContent = t('navHome');
   byId('btn-recommend').textContent = t('navRecommend');

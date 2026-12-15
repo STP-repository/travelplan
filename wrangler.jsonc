@@ -15,6 +15,8 @@
   "ai": {
     "binding": "AI"
   },
+  "durable_objects": {"bindings":[{"name":"AI_USAGE","class_name":"AiUsageBudget"}]},
+  "migrations": [{"tag":"ai-usage-v1","new_sqlite_classes":["AiUsageBudget"]}],
   "vars": {
     "OPEN_METEO_EVALUATION": "1",
     "OPENAI_TRIP_MODEL": "gpt-4o-mini"

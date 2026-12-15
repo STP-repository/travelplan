@@ -184,7 +184,7 @@ async function readBody(req) {
   throw fault(400, 'invalid');
 }
 
-export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
+export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
   const suggest=suggestionsWith(weather,ai,backpackingProvider,makeOfficialCamping(),maps,makeCampingDirectory());
   const plan=makePlanner(maps,ai,backpackingProvider);
   const swap=makeSwapReview(maps,weather,Date.now,stableSecret);
@@ -269,6 +269,10 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
       if (req.method==='GET' && pathname==='/api/login-settings') return send(200,{requiresId:Boolean(privateAccess?.requiresId),canRegister:Boolean(privateAccess?.canRegister)});
       if (req.method==='GET' && pathname==='/api/private-status') {
         return send(200,{enabled:Boolean(privateAccess),admin:Boolean(identity?.admin),...(identity?.email ? {email:identity.email} : {}),...(identity?.name ? {username:identity.name} : {})});
+      }
+      if (req.method==='GET' && pathname==='/api/ai-usage') {
+        if (!aiUsage) return send(204,null);
+        return send(200,await aiUsage('status'));
       }
       if (req.method==='GET' && pathname==='/api/my-trips') {
         if(!identity || !store.listAccount)throw fault(401,'privateRequired');

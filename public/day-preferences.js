@@ -68,6 +68,27 @@ export const nutrition={
 
 // R14.2 — activity categories (all existing keys preserved for backward compatibility)
 export const tripActivityKinds=['departure','travel','sightseeing','experience','meal','shopping','camp_checkin','camp_setup','camp_cooking','rest','sleep','lodging_checkin','lodging_checkout','camp_checkout','return'];
+
+export async function refreshAiUsage(lang) {
+  const view=document.getElementById('ai-usage');
+  if (!view) return;
+  try {
+    const response=await fetch('/api/ai-usage',{cache:'no-store',signal:AbortSignal.timeout(3500)});
+    if (response.status!==200) return;
+    const usage=await response.json();
+    if (!Number.isFinite(usage.remaining)) return;
+    const ko=lang==='ko';
+    const number=new Intl.NumberFormat(lang);
+    const reset=new Intl.DateTimeFormat(lang,{hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(usage.resetAt));
+    const gauge=view.querySelector('progress');
+    gauge.max=usage.operatingLimit;
+    gauge.value=usage.used;
+    gauge.setAttribute('aria-label',ko?'오늘 AI 사용량':'AI usage today');
+    view.querySelector('small').textContent=ko?`오늘 ${number.format(usage.used)} / ${number.format(usage.operatingLimit)} Neurons 사용·예약 · 잔여 ${number.format(usage.remaining)} · 초기화 ${reset}`:
+      `${number.format(usage.used)} / ${number.format(usage.operatingLimit)} Neurons used or reserved today · ${number.format(usage.remaining)} left · Resets ${reset}`;
+    view.hidden=false;
+  } catch {}
+}
 export const activities={
   tourist_attraction:['관광 명소','Tourist attraction'],
   // existing
@@ -151,6 +172,11 @@ export const activityGroups=[
 ];
 
 export const choicesForSlot=slot=>meals.includes(slot)?nutrition:activities;
+export function scheduledChoices(slots,limit) {
+  if (!slots || slotNames.some(slot=>!['select','skip','free','transit'].includes(slots[slot]?.kind))) return null;
+  const selected=slotNames.filter(slot=>slots[slot].kind==='select').map(slot=>[slot,slots[slot]]);
+  return selected.length && selected.length<=limit && selected.every(([,rule])=>rule.choices.length===1 && rule.first && rule.last)?selected:null;
+}
 export const groupsForSlot=slot=>meals.includes(slot)?nutritionGroups:activityGroups;
 export const slotLabels={
   breakfast:['아침 식사','Breakfast'],morning:['오전 활동','Morning activity'],lunch:['점심 식사','Lunch'],

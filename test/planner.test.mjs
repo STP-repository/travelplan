@@ -9,6 +9,15 @@ const input={location,date:'2027-05-01',first:'09:00',last:'17:00',preferences:'
   limit:5,mode:'WALK',lang:'en',exclude:['visited']};
 const venue=(id,options={})=>({id,name:id,address:'Paris',localities:['Paris'],regular:allDay,...options});
 
+test('fully specified time windows use place and hours validation without AI',async()=>{
+ const fixed={kind:'select',choices:['museum'],first:'10:00',last:'11:00',fixed:true};
+ const paused={kind:'skip',choices:[],first:'',last:'',fixed:false};
+ const slots={breakfast:paused,morning:fixed,lunch:paused,afternoon:paused,dinner:paused,evening:paused};
+ const engine=makePlanner({planningSearch:async()=>[venue('museum',{types:['museum']})]},async()=>assert.fail('unexpected AI call'));
+ const result=await engine({...input,preferences:'',profile:{style:'',slots}});
+ assert.deepEqual(result.visits.map(visit=>[visit.place.id,visit.time,visit.endTime,visit.protection]),[['museum','10:00','11:00','fixed']]);
+});
+
 test('Pyeongchang December 31 camping uses the trip design for shopping and cooking without forcing every meal',async()=>{
  const location={name:'평창 야영지',timezone:'Asia/Seoul',latitude:37.4,longitude:128.4};
  const journey={start:'2026-12-31',end:'2027-01-01',kind:'autocamp',origin:'서울'};

@@ -3,30 +3,101 @@ import { fault } from './faults.mjs';
 // Cloudflare Workers AI — free tier, no external credentials needed.
 // Requires wrangler.jsonc: "ai": { "binding": "AI" }
 const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+const maxTokens=1500;
+const budgetLimit=9000;
+const neurons=(input,output)=>Math.ceil((input*26668+output*204805)/1e6);
 
-export function makeCloudflareAI(env = process.env, fetcher = fetch) {
+export class AiUsageBudget {
+  constructor(state) {this.storage=state.storage;}
+  async fetch(request) {
+    const operation=new URL(request.url).pathname;
+    const payload=request.method==='POST'?await request.json():{};
+    const now=new Date();
+    const day=now.toISOString().slice(0,10);
+    const result=await this.storage.transaction(async tx=>{
+      let state=await tx.get('daily');
+      if (state?.day!==day) state={day,used:0,measured:0,input:0,output:0,calls:0,unmetered:0,pending:{},samples:{}};
+      state.samples ??={};
+      if (operation==='/reserve') {
+        const {id,cost,name}=payload;
+        if (!Number.isSafeInteger(cost) || cost<1 || state.used+cost>budgetLimit) return {allowed:false};
+        state.used+=cost;state.calls++;
+        state.pending[id]={cost,name};
+        await tx.put('daily',state);
+        return {allowed:true};
+      }
+      if (operation==='/settle') {
+        const {id,input,output}=payload;
+        const held=state.pending[id];
+        if (!held) return {ok:true};
+        delete state.pending[id];
+        if (Number.isSafeInteger(input) && input>=0 && Number.isSafeInteger(output) && output>=0) {
+          const actual=neurons(input,output);
+          state.used+=actual-held.cost;state.measured+=actual;state.input+=input;state.output+=output;
+          if (['travel_overview','day_visit_slots'].includes(held.name)) {
+            const sample=state.samples[held.name] ??= {count:0,total:0};
+            sample.count++;sample.total+=actual;
+          }
+        } else state.unmetered++;
+        await tx.put('daily',state);
+        return {ok:true};
+      }
+      const mean=name=>state.samples[name]?.count?state.samples[name].total/state.samples[name].count:null;
+      const overview=mean('travel_overview'),draft=mean('day_visit_slots'),remaining=Math.max(0,budgetLimit-state.used);
+      return {model,operatingLimit:budgetLimit,used:state.used,measured:state.measured,
+        inputTokens:state.input,outputTokens:state.output,calls:state.calls,unmetered:state.unmetered,
+        pending:Object.keys(state.pending).length,remaining,
+        estimatedTrips:overview>0 && draft>0 ? Math.floor(remaining/(overview+draft)) : null,
+        resetAt:new Date(Date.parse(day)+86400000).toISOString()};
+    });
+    return Response.json(result);
+  }
+}
+
+export function makeAiUsage(namespace) {
+  if (!namespace) return null;
+  const stub=namespace.get(namespace.idFromName('travelplan-ai-usage'));
+  return async (path,body)=>{
+    const response=await stub.fetch('https://usage.internal/'+path,body?{method:'POST',body:JSON.stringify(body)}:{});
+    if (!response.ok) throw fault(503,'aiBusy');
+    return response.json();
+  };
+}
+
+export function makeCloudflareAI(env = process.env, fetcher = fetch, usage = null) {
   const ai = env.AI;
   if (!ai) return makeCloudflareRestAI(env, fetcher);
   let requests = 0;
   let active = 0;
   let reset = 0;
 
-  return async function run({ input, signal, instructions, schema }) {
+  return async function run({ input, signal, instructions, schema, name }) {
     if (Date.now() >= reset) { requests = 0; reset = Date.now() + 60000; }
     if (requests >= 8 || active >= 2) throw fault(429, 'aiBusy');
     requests++;
     active++;
+    let reservation;
+    let counts;
     try {
       signal?.throwIfAborted();
-      const result = await ai.run(model, {
+      const payload={
         messages: [
           { role: 'system', content: instructions },
           { role: 'user', content: JSON.stringify(input) },
         ],
-        max_tokens: 1500,
+        max_tokens:maxTokens,
         response_format: { type: 'json_schema', json_schema: schema },
         stream: false,
-      });
+      };
+      if (usage) {
+        const id=crypto.randomUUID();
+        const ceiling=new TextEncoder().encode(JSON.stringify(payload)).length+512;
+        const decision=await usage('reserve',{id,cost:neurons(ceiling,maxTokens),name});
+        if (!decision.allowed) throw fault(429,'aiQuota');
+        reservation=id;
+      }
+      const result=await ai.run(model,payload);
+      counts={input:result?.usage?.prompt_tokens,output:result?.usage?.completion_tokens};
       signal?.throwIfAborted();
       const raw = typeof result === 'string' ? result :
         (result?.choices?.[0]?.message?.content ?? result?.response ?? result?.generated_text);
@@ -43,6 +114,7 @@ export function makeCloudflareAI(env = process.env, fetcher = fetch) {
       throw fault(502, 'aiError');
     } finally {
       active--;
+      if (reservation) await usage('settle',{id:reservation,...counts}).catch(()=>null);
     }
   }
 

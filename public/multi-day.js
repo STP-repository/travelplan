@@ -1,4 +1,4 @@
-import { choicesForSlot, groupsForSlot, dayModes, dayStyles, isCalendarDate, meals, parseDayProfile, slotLabels, slotNames } from './day-preferences.js';
+import { choicesForSlot, groupsForSlot, dayModes, dayStyles, isCalendarDate, meals, parseDayProfile, scheduledChoices, slotLabels, slotNames } from './day-preferences.js';
 
 const dayMs=86400000;
 const pageSize=7;
@@ -482,10 +482,13 @@ export function initMultiDay(ui) {
         preferences:[profile(days[0]).preferences || tripPreferences,(ui.getTravelStyles?.() ?? []).join(', ')].filter(Boolean).join('\n').slice(0,1200),
         context:ui.getJourneyContext?.() ?? {},
       };
+      const fullyScheduled=valid.a===valid.b && !designInput.preferences && !origin && journey.kind==='general' &&
+        !(ui.getFoodTypes?.() ?? []).length && Object.values(designInput.context).every(value=>value===undefined || (Array.isArray(value) && !value.length)) &&
+        days.every(date=>{const day=profile(date);return !day.preferences.trim() && scheduledChoices(day.slots,day.limit);});
       let summary;
       for (const [index,date] of days.entries()) {
         if (signalController.signal.aborted) break;
-        if (index%5===0) {
+        if (!fullyScheduled && index%5===0) {
           const dateProfiles=days.slice(index,index+5).map(profile).filter(day=>parseDayProfile(day,{complete:true})).map(({date,first,last,mode,preferences})=>({date,first,last,mode,preferences}));
           const payload={...designInput,dateProfiles};
           const key=JSON.stringify([location.id,payload]);
@@ -520,7 +523,7 @@ export function initMultiDay(ui) {
           const phase=summary?.days?.find(day=>day.date===date) ?? summary?.[date===journey.start?'outbound':date===journey.end?'return':'stay'];
           const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences:effectivePrefs,mode,limit,
             profile:day,lang:getLang(),exclude:used,journey,...(summary?{design:summary}:{}),...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
-          if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,phase,designUnavailable:!summary,
+          if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,phase,designUnavailable:!fullyScheduled&&!summary,
             occupiedSignature:occupied?JSON.stringify(occupied):undefined});
         } catch(error) {
           if (!signalController.signal.aborted) previews.set(date,{error:error.message});
@@ -539,6 +542,7 @@ export function initMultiDay(ui) {
     } finally {
       running=null;
       generate.disabled=false;cancel.hidden=true;
+      ui.onGenerationDone?.();
     }
   });
   cancel.addEventListener('click',()=>running?.abort());
