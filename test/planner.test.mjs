@@ -88,16 +88,18 @@ test('the same Paris date gets different activity searches for food, sightseeing
  assert.deepEqual(activityTypes,[['restaurant'],['tourist_attraction','restaurant'],['park','restaurant']]);
 });
 
-test('a rate-limited AI still produces a partial itinerary from the place provider',async()=>{
+test('an unavailable or malformed AI response still produces a partial itinerary',async()=>{
  let calls=0;
  const engine=makePlanner({
    planningSearch:async(_query,_location,_lang,type)=>[venue(type,{types:[type]})],
    route:async()=>({seconds:60,distanceMeters:100}),
- },async()=>{calls++;throw Object.assign(new Error('busy'),{status:429});});
- const result=await engine({...input,styles:['sightseeing'],profile:{style:'',slots:{}}});
- assert.equal(calls,1);
- assert.ok(result.visits.some(visit=>visit.place.id==='tourist_attraction'));
- assert.ok(result.warnings.some(warning=>warning.key==='draftAiFallback'));
+ },async()=>{if(++calls===1)throw Object.assign(new Error('busy'),{status:429});return {};});
+ for(let run=0;run<2;run++){
+   const result=await engine({...input,styles:['sightseeing'],profile:{style:'',slots:{}}});
+   assert.ok(result.visits.some(visit=>visit.place.id==='tourist_attraction'));
+   assert.ok(result.warnings.some(warning=>warning.key==='draftAiFallback'));
+ }
+ assert.equal(calls,2);
 });
 
 test('five new drafts use different eligible candidates while past places remain usable',async()=>{

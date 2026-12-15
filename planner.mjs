@@ -175,7 +175,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       })).sort((a,b)=>a.time.localeCompare(b.time)) : null;
     const aiStarted=performance.now();
     let aiUnavailable=false;
-    const proposed=programRows?{visits:programRows}:await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
+    let proposed=programRows?{visits:programRows}:await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
       destination:location.name,date,first,last,maxVisits:effectiveLimit,mode,language:lang,
       ...(globalPreferences.trim() && datePreferences.trim() && globalPreferences.trim()!==datePreferences.trim()
         ? {tripRequirements:globalPreferences,dayPreferences:datePreferences} : {preferences}),
@@ -230,7 +230,10 @@ export function makePlanner(maps,request,openMaps=maps) {
       return {visits:[]};
     });
     timing?.mark(programRows?'draft_program':'draft_ai',aiStarted);
-    if (!Array.isArray(proposed?.visits) || proposed.visits.length>effectiveLimit) throw fault(502,'aiError');
+    if (!Array.isArray(proposed?.visits) || proposed.visits.length>effectiveLimit) {
+      aiUnavailable=true;
+      proposed={visits:[]};
+    }
     const warnings=[];
     if (aiUnavailable) {
       rules ??=rulesForProfile({slots:{}});

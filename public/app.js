@@ -1490,16 +1490,16 @@ function renderSchedule() {
   const { destination, start, end, stops } = current.data;
   const fmt = new Intl.DateTimeFormat(lang, {dateStyle:'medium',timeZone:'UTC'});
   const format = value => fmt.format(new Date(value));
+  const mapEl=byId('itinerary-map');
+  const coords=current.data.location;
+  const hasMapCoords=validMapPoint(coords) || mapStops(stops).some(s=>validMapPoint(s)||s.placeId);
+  mapEl.hidden=!showDirections || !hasMapCoords;
+  byId('itinerary-map-caption').hidden=!showDirections || !coords;
+  if (!mapEl.hidden) updateItineraryLeafletMap(mapEl,stops,coords,itineraryDay);
   if (itineraryView) {
     const scheduleTitle=byId('schedule-title');
     scheduleTitle.dataset.text=stops.length?'schedule':'itineraryDraftTitle';
     scheduleTitle.textContent=t(scheduleTitle.dataset.text);
-    const mapEl=byId('itinerary-map');
-    const coords=current.data.location;
-    const hasMapCoords=validMapPoint(coords) || mapStops(stops).some(s=>validMapPoint(s)||s.placeId);
-    mapEl.hidden=!showDirections || !hasMapCoords;
-    byId('itinerary-map-caption').hidden=!showDirections || !coords;
-    if (!mapEl.hidden) updateItineraryLeafletMap(mapEl,stops,coords,itineraryDay);
     const span=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1;
     byId('itinerary-heading').hidden=false;
     const length = lang === 'en'
