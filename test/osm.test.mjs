@@ -64,7 +64,7 @@ test('free place category parameters are limited to the query area and OSM route
  });
  const items=await maps.planningSearch('Museum',{latitude:48.85,longitude:2.35},'en','museum');
  assert.match(calls[0][1],/around:15000,48.85,2.35.*tourism.*museum/);
- assert.deepEqual(items[0].types,['museum']);
+ assert.deepEqual(items[0].types,['museum','tourist_attraction']);
  assert.equal(items[0].regular.length,5);
  assert.equal(items[0].nearby,true);
  assert.equal((await maps.route('osm_node_1','osm_way_2','WALK','en')).distanceMeters,680);

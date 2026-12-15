@@ -367,7 +367,16 @@ export function initMultiDay(ui) {
           }
           panel.append(card);
         }
-        for(const issue of entry.result.warnings){
+        const warnings=entry.result.warnings;
+        const missing=warnings.filter(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot'].includes(issue.key));
+        if (missing.length) {
+          const review=node('details');
+          const slots=[...new Set(missing.map(issue=>issue.slot?labelled(slotLabels[issue.slot]):issue.time).filter(Boolean))];
+          review.append(node('summary',getLang()==='ko'?'장소를 확인하지 못한 활동':'Activities without a verified place'),
+            node('p',slots.join(' · ')),node('p',getLang()==='ko'?'해당 날짜의 시간이나 활동 조건을 조정해 이 날짜만 다시 조회할 수 있습니다.':'Adjust the time or activity and search again for this date.'));
+          panel.append(review);
+        }
+        for(const issue of warnings.filter(issue=>!missing.includes(issue))){
           const line=node('p');
           if (issue.slot) line.append(node('strong',labelled(slotLabels[issue.slot])+' · '));
           if (issue.time) line.append(node('span',issue.time+' · '));
@@ -464,8 +473,9 @@ export function initMultiDay(ui) {
           const globalPrefs=ui.getGlobalPreferences ? ui.getGlobalPreferences() : '';
           const effectivePrefs=preferences.trim() || globalPrefs;
           const foodTypes=ui.getFoodTypes?.() ?? [];
+          const styles=ui.getTravelStyles?.() ?? [];
           const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences:effectivePrefs,mode,limit,
-            profile:day,lang:getLang(),exclude:used,...(foodTypes.length?{foodTypes}:{}),...(occupied?{occupied}:{})},60000);
+            profile:day,lang:getLang(),exclude:used,...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
           if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,
             occupiedSignature:occupied?JSON.stringify(occupied):undefined});
         } catch(error) {
@@ -521,7 +531,11 @@ export function initMultiDay(ui) {
       const count=Math.min(valid.count,pageSize);
       for (let index=0;index<count;index++) {
         const date=dateAt(valid.a,index);
-        profileMap.set(date,{...defaultDay(date),...settings,preferences});
+        const slots=settings.camping?{
+          breakfast:{...defaultSlot(),kind:'skip'},dinner:{...defaultSlot(),kind:'skip'},
+          ...(index===0?{morning:{...defaultSlot(),kind:'select',choices:['supermarket']}}:{}),
+        }:{};
+        profileMap.set(date,{...defaultDay(date),...settings,preferences,slots});
         selected.add(date);
       }
       renderDates();

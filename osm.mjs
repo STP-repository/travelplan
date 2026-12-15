@@ -23,12 +23,12 @@ const filters={
   bbq:['cuisine','barbecue;bbq;korean_barbecue'],
   vegetarian_restaurant:['diet:vegetarian','only'],bakery:['shop','bakery'],museum:['tourism','museum'],
   art_gallery:['tourism','gallery'],historical_place:['historic',null],cultural_center:['amenity','arts_centre'],
-  attraction:['tourism','attraction'],
+  attraction:['tourism','attraction'],tourist_attraction:['tourism','attraction;viewpoint;museum;gallery'],
   park:['leisure','park'],hiking_area:['route','hiking'],botanical_garden:['garden:type','botanical'],
   aquarium:['tourism','aquarium'],spa:['leisure','spa'],cafe:['amenity','cafe'],shopping_mall:['shop','mall'],
   market:['amenity','marketplace'],observation_deck:['tourism','viewpoint'],performing_arts_theater:['amenity','theatre'],
   camp_site:['tourism','camp_site'],beach:['natural','beach'],zoo:['tourism','zoo'],
-  library:['amenity','library'],restaurant:['amenity','restaurant'],
+  library:['amenity','library'],restaurant:['amenity','restaurant'],supermarket:['shop','supermarket;grocery'],
 };
 const aliases={
   '식당':'restaurant','맛집':'restaurant','음식점':'restaurant','레스토랑':'restaurant','밥집':'restaurant',
@@ -113,6 +113,7 @@ function place(row,lang,zone){
    id:'osm_'+row.type+'_'+row.id+'_'+zone,name,latitude,longitude,sourceKind:'osm',source:'https://www.openstreetmap.org/'+row.type+'/'+row.id,
    address:[tags['addr:housenumber'],tags['addr:street'],tags['addr:city'],tags['addr:postcode']].filter(x=>typeof x==='string').join(' ').slice(0,500),
    types,localities:[],regular:hours(tags.opening_hours),openingHoursText:string(tags.opening_hours),
+   ...(servesFood?{foodVenue:true,cuisine:string(tags.cuisine),menu:website(tags['website:menu']??tags['menu:url'])}:{}),
    phone:string(tags['contact:phone']??tags.phone),website:website(tags['contact:website']??tags.website),attributions:[],
    ...(wikimediaPage?{wikimediaPage}:{}),
    ...(tags.toilets==='yes'||tags.toilets==='no'?{toilets:tags.toilets}:{}),

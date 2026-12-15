@@ -44,8 +44,8 @@ for (const [lang,width,height] of [['ko',320,568],['en',1366,768]]) {
      const saved=await pending;
      expect(saved.status()).toBe(201);
      expect(saved.request().postDataJSON()).toMatchObject({destination:'캠핑장',stops:[
-       {name:'캠핑장',date:'2099-11-01',time:'14:00',protection:'fixed'},
-       {name:'캠핑장',date:'2099-11-02',time:'12:00',protection:'fixed'},
+       {name:'캠핑장 · 도착 및 설치',date:'2099-11-01',time:'14:00',endTime:'15:00',protection:'fixed'},
+       {name:'캠핑장 · 정리 및 출발',date:'2099-11-02',time:'12:00',endTime:'12:30',protection:'fixed'},
      ]});
      await expect(page).toHaveURL(/\/planner#/);
    }
@@ -84,5 +84,7 @@ test('the home car camping card opens campsite facilities separately from backpa
   const draft=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/draft');
   await page.locator('[data-camp-note]').click();
   await expect(page).toHaveURL(/\/planner#/);
-  expect((await draft).postDataJSON()).toMatchObject({mode:'DRIVE',location:{name:'캠핑장'}});
+  expect((await draft).postDataJSON()).toMatchObject({mode:'DRIVE',location:{name:'캠핑장'},profile:{slots:{
+    morning:{kind:'select',choices:['supermarket']},breakfast:{kind:'skip'},dinner:{kind:'skip'},
+  }},occupied:[{time:'15:00',endTime:'16:00'}]});
 });

@@ -336,6 +336,8 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         const profile=body.profile===undefined ? undefined : parseDayProfile(body.profile,{complete:true});
         const foodTypes=body.foodTypes===undefined?[]:parseRecommendationFoods(body.foodTypes);
         if (!foodTypes) throw fault(400,'draftInput');
+        const styles=body.styles ?? [];
+        if (!Array.isArray(styles) || styles.length>10 || styles.some(style=>!['food','rest','sightseeing','balance','scenery','history','experience','shopping','photo','festival'].includes(style))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
         if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
           !(planTime(stop.endTime) || stop.endTime==='24:00') || stop.time>=stop.endTime ||
@@ -348,7 +350,7 @@ export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,em
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,occupied},controller.signal,timing);
+          date:body.date,first,last,preferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }

@@ -93,10 +93,18 @@ export function makePlanner(maps,request,openMaps=maps) {
     if (cursor<last) available.push({first:cursor,last});
     if (!available.length) return {visits:[],warnings:[{key:'draftNoGap'}]};
     const rules=rulesForProfile(profile);
-    const purposeInfo=recommendationPurpose({preferences,selectedFoods:input.foodTypes});
+    const purposeInfo=recommendationPurpose({styles:input.styles,preferences,selectedFoods:input.foodTypes});
     const mealTypes=purposeInfo.foodTypes;
     const primaryPurpose=preferences.startsWith('Camping base:')?'backpacking':purposeInfo.primary;
     const effectiveLimit=limit;
+    const purposes=[primaryPurpose,...purposeInfo.secondary];
+    const activityNeeds=[...(purposes.includes('sightseeing')?['tourist_attraction']:[]),...(purposes.includes('rest')?['park']:[])];
+    if (rules && input.styles?.length) {
+      for (const slot of ['morning','afternoon','evening']) {
+        if (!activityNeeds.length) break;
+        if (rules[slot].kind==='auto') rules[slot]={...rules[slot],kind:'select',choices:[activityNeeds.shift()],planned:true};
+      }
+    }
     const weekday=new Date(date).getUTCDay();
     const usedNames=new Set(exclude.map(id=>officialPlace(id,lang)?.name).filter(Boolean));
     const verifiedNames=officialPlanningNames(location,lang).filter(name=>!usedNames.has(name));
@@ -106,6 +114,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     const aiStarted=performance.now();
     const proposed=await request({signal,name:'day_visit_slots',schema:rules ? profileSchema : schema,input:{
       destination:location.name,date,first,last,preferences,maxVisits:effectiveLimit,mode,language:lang,
+      ...(input.styles?.length?{selectedTravelStyles:input.styles,primaryPurpose,secondaryPurposes:purposeInfo.secondary}:{}),
       ...(mealTypes.length?{mealTypes}:{}),
       ...(occupied.length?{availableWindows:available,reservedWindows:occupied.map(({time,endTime})=>({time,endTime}))}:{}),
       ...(verifiedNames.length?{knownPublicPlaces:verifiedNames}:{}),
@@ -113,16 +122,17 @@ export function makePlanner(maps,request,openMaps=maps) {
       ...(rules ? {style:dayStyles[profile.style]?.[1] ?? '',slots:rules} : {}),
     },instructions:[
       'Draft a single day of local activities. The user will review a provisional itinerary.',
+      'Represent all selected travel styles when time permits. Combine meals with requested rest and sightseeing in non-meal slots. Do not use another restaurant as a replacement for a missing activity.',
       'Return up to maxVisits chronological non-overlapping visits in the inclusive local first/last time window. Use only as many as naturally fit — do not pad with unnecessary stops.',
       'For a normal day, include at least one plausible visit query. This is a query proposal, not a claim that the place or its hours are verified.',
       'When it fits the travel request, prefer an exact name from knownPublicPlaces for a sightseeing or outdoor slot; do not override the user conditions.',
       'Avoid places in excludeNames across dates.',
       'Each visit must include a local 24-hour time, endTime and a short searchable place query or a known venue name.',
       'When availableWindows is provided, each new visit and its full duration must fit inside one available window. Never move or duplicate existing visits.',
-      'For sightseeing slots, use the destination\'s well-known landmark names when you know them (e.g., for Yeosu use 오동도 or 이순신광장; for Gyeongju use 불국사 or 첨성대; for Jeonju use 전주한옥마을; for Jeju use 성산일출봉; for Busan use 감천문화마을 or 해운대해수욕장). Otherwise use a category term like 관광지 or attraction.',
+      'For sightseeing slots, prefer a verified name from knownPublicPlaces or use a short relevant category. Do not invent names.',
       'For food slots in Korean cities, use specific category terms that reflect local cuisine: 한식당 for Korean food, 카페 for cafe, 횟집 for seafood/sashimi, 국밥 for soup rice, 분식 for snack food. Mention the local specialty in preferences if known.',
       ...(mealTypes.length ? [`Highlight these food types in suitable meals: ${mealTypes.join(', ')}. Use a varied breakfast and avoid repeating the same cuisine at every meal.`] : []),
-      ...(primaryPurpose==='food' ? [
+      ...(primaryPurpose==='food' && !purposes.includes('rest') && !purposes.includes('sightseeing') ? [
         'FOOD TRIP — choose up to five visits. Use distinct local full-meal specialties at breakfast, lunch, and dinner. Between meals use a market, café, bakery, or a short scenic walk. Offer snack shops only for an inter-meal slot or when the user specifically asks for them.',
       ] : primaryPurpose==='sightseeing' ? [
         'SIGHTSEEING TRIP — plan 2–4 landmark or attraction visits balanced with meals and a café break. Morning and afternoon sightseeing, meals at local restaurants. Activity slots use attraction or landmark queries; meal slots use food venue queries.',
@@ -133,7 +143,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       ] : []),
       'Vary activities across days of a multi-day trip: use different meal styles, different neighborhoods, and mix outdoor/indoor/cultural visits.',
       'Leave room for transit or walking between visits. Do not assert opening hours, prices, available tickets, or route details.',
-      ...(primaryPurpose==='food' ? [
+      ...(primaryPurpose==='food' && !purposes.includes('rest') && !purposes.includes('sightseeing') ? [
         'SLOT RULE: breakfast, lunch, and dinner MUST use food venue queries. Morning/afternoon/evening slots should use food-related queries (café, bakery, market, street food, night market, pojangmacha) as the default. A short scenic walk or promenade (산책로, 해변, 공원 산책) is allowed in one non-meal slot if it naturally connects meals. Avoid large theme parks, museums, or indoor tourist attractions.',
       ] : [
         'STRICT SLOT RULES: (1) breakfast/lunch/dinner slots MUST use food venue queries — never tourist attractions, parks, museums, or transport. (2) Sightseeing/activity slots MUST use attraction or landmark queries — never restaurants or cafes. Use each chosen slot for its purpose only.',
@@ -141,7 +151,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       'Use travel preferences only to choose activity, food, accessibility or timing requirements. Omit activities if the constraints cannot be met.',
       'Do not return rest or transport as visit queries.',
       ...(rules ? ['Return at most one visit per slot. Exclude skip, free and transit slots. Respect every provided window and do not use the time reserved for non-visits.',
-        'For a selected slot return one of the given Google place type IDs as choice. For auto slots return an empty choice.'] : []),
+        'For a selected slot return one of its supplied place type IDs as choice. For auto slots return an empty choice. Place selected activities before discretionary meals.'] : []),
     ].join(' ')});
     timing?.mark('draft_ai',aiStarted);
     if (!Array.isArray(proposed?.visits) || proposed.visits.length>effectiveLimit) throw fault(502,'aiError');
@@ -188,6 +198,32 @@ export function makePlanner(maps,request,openMaps=maps) {
       }
       slots.push({time:row.time,endTime:row.endTime,query,type,protection,slot:rules?row.slot:undefined});
       lastTime=row.endTime;
+    }
+    // Recover a planned activity omitted by the model without inventing a venue.
+    const clock=value=>`${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}`;
+    for (const [slot,rule] of Object.entries(rules ?? {})) {
+      if (draftedSlots.has(slot) || !(rule.planned || (primaryPurpose==='backpacking' && rule.kind==='select' && rule.choices.includes('supermarket')))) continue;
+      const discretionary=slots.findLastIndex(row=>meals.includes(row.slot) && rules[row.slot].kind==='auto');
+      if (slots.length>=limit && discretionary<0) continue;
+      const retained=slots.filter((_,index)=>slots.length<limit || index!==discretionary);
+      const reservations=[...retained.map(row=>({first:row.time,last:row.endTime})),...Object.entries(rules).flatMap(([key,entry])=>
+        key!==slot && entry.kind!=='skip' && entry.first && entry.last?[{first:entry.first,last:entry.last}]:[])];
+      const preferred=slot==='morning'?minute('09:00'):slot==='afternoon'?minute('13:00'):minute('16:00');
+      const duration=rule.choices[0]==='supermarket'?30:45;
+      const window=available.flatMap(span=>{
+        const firstMinute=Math.max(minute(span.first),preferred,rule.first?minute(rule.first):0);
+        const limitMinute=Math.min(minute(span.last),rule.last?minute(rule.last):1440);
+        for (let time=firstMinute;time+duration<=limitMinute;time+=15) {
+          const start=clock(time),end=clock(time+duration);
+          if (!reservations.some(other=>start<other.last&&end>other.first)) return [{time:start,endTime:end}];
+        }
+        return [];
+      })[0];
+      if (window) {
+        const type=rule.choices[0];
+        slots.splice(0,slots.length,...retained,{...window,slot,type,query:choicesForSlot(slot)[type][1],protection:rule.fixed?'fixed':undefined});
+        slots.sort((a,b)=>a.time.localeCompare(b.time));
+      }
     }
     signal?.throwIfAborted();
     const searchesStarted=performance.now();

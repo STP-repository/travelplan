@@ -9,6 +9,21 @@ const input={location,date:'2027-05-01',first:'09:00',last:'17:00',preferences:'
   limit:5,mode:'WALK',lang:'en',exclude:['visited']};
 const venue=(id,options={})=>({id,name:id,address:'Paris',localities:['Paris'],regular:allDay,...options});
 
+test('mixed food, sightseeing and rest recover real activities when the model proposes only lunch',async()=>{
+ const requested=[];
+ const engine=makePlanner({
+   planningSearch:async(_query,_location,_lang,type)=>{
+     requested.push(type);
+     return [venue(type,{types:[type]})];
+   },
+   route:async()=>({seconds:0,distanceMeters:0}),
+ },async()=>({visits:[{slot:'lunch',choice:'',time:'12:00',endTime:'13:00',query:'restaurant'}]}));
+ const day={...input,styles:['food','sightseeing','rest'],profile:{style:'',slots:{}}};
+ const result=await engine(day);
+ assert.deepEqual(requested.sort(),['park','restaurant','tourist_attraction']);
+ assert.deepEqual(result.visits.map(visit=>visit.slot),['morning','lunch','afternoon']);
+});
+
 test('the model selects an available backup search after an actual provider error',async()=>{
  const searches=[];
  const maps={planningSearch:async()=>{throw new Error('upstream');}};

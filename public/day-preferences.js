@@ -68,6 +68,7 @@ export const nutrition={
 
 // R14.2 — activity categories (all existing keys preserved for backward compatibility)
 export const activities={
+  tourist_attraction:['관광 명소','Tourist attraction'],
   // existing
   museum:['박물관','Museum'],
   art_gallery:['미술관','Art gallery'],
@@ -81,6 +82,7 @@ export const activities={
   cafe:['카페','Café'],
   shopping_mall:['쇼핑몰','Shopping mall'],
   market:['시장','Market'],
+  supermarket:['마트·장보기','Grocery shopping'],
   observation_deck:['전망대','Observation deck'],
   performing_arts_theater:['공연장','Performing arts theater'],
   // R14.2 — rest
@@ -137,10 +139,10 @@ export const nutritionGroups=[
 
 export const activityGroups=[
   {id:'rest',label:['휴식','Rest'],keys:['hot_spring','spa','massage','resort','cafe','walk','beach_rest','forest','park']},
-  {id:'tourism',label:['관광','Tourism'],keys:['historical_place','cultural_center','museum','art_gallery','famous_landmark','hidden_attraction','observation_deck']},
+  {id:'tourism',label:['관광','Tourism'],keys:['tourist_attraction','historical_place','cultural_center','museum','art_gallery','famous_landmark','hidden_attraction','observation_deck']},
   {id:'nature',label:['자연','Nature'],keys:['beach','mountain','valley_stream','waterfall','lake','island','botanical_garden','hiking_area','aquarium']},
   {id:'experience',label:['체험','Experience'],keys:['fishing','leisure_activity','cruise','cable_car','farm_experience']},
-  {id:'shopping',label:['쇼핑','Shopping'],keys:['market','shopping_mall','outlet','night_market','souvenir_shop']},
+  {id:'shopping',label:['쇼핑','Shopping'],keys:['supermarket','market','shopping_mall','outlet','night_market','souvenir_shop']},
   {id:'seasonal',label:['계절','Seasonal'],keys:['cherry_blossom','fall_foliage','snow_scene','swimming','flower_festival']},
   {id:'night',label:['야간','Night'],keys:['night_view','performing_arts_theater','night_drive']},
   {id:'photo',label:['사진','Photo'],keys:['sunrise_spot','sunset_spot','scenic_view','architecture_view']},

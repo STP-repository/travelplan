@@ -600,6 +600,14 @@ function placeCard(place) {
   area.className = 'provider-result';
   area.append(node('strong',place.name));
   if (place.address) area.append(node('p',place.address));
+  if (place.foodVenue || place.cuisine || place.menu) {
+    area.append(node('p',place.cuisine?(lang==='ko'?'등록된 음식 종류 · ':'Listed cuisine · ')+place.cuisine.replaceAll(';',', '):
+      (lang==='ko'?'대표 메뉴 및 인기 메뉴 미확인':'Signature and popular dishes are unverified')));
+    const query=lang==='ko'?[place.name,place.address,'메뉴'].filter(Boolean).join(' '):[place.name,place.address,'menu'].filter(Boolean).join(' ');
+    const link=exteriorLink(place.menu || (lang==='ko'?'https://search.naver.com/search.naver?':'https://www.google.com/search?')+new URLSearchParams(lang==='ko'?{query}:{q:query}),'officialSite');
+    link.textContent=place.menu?(lang==='ko'?'등록된 메뉴 링크':'Listed menu link'):(lang==='ko'?'네이버에서 메뉴 확인':'Find menu on Google');
+    area.append(link);
+  }
   if (place.businessStatus === 'CLOSED_TEMPORARILY') area.append(translated('p','temporarilyClosed'));
   if (place.businessStatus === 'CLOSED_PERMANENTLY') area.append(translated('p','permanentlyClosed'));
   area.append(place.providerLabel?node('small',place.providerLabel):mapsCredit(place.sourceKind));
@@ -2093,6 +2101,7 @@ const multiDay=initMultiDay({
   existingIds:()=>[...new Set([...entries.children].map(row=>row.dataset.placeId).filter(Boolean))],
   getGlobalPreferences:()=>byId('draft-preferences').value.trim(),
   getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
+  getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
   occupiedForDate,
   replacementSignature:date=>{
     const rows=stopRowsForDate(date);
@@ -2373,11 +2382,11 @@ if (favorite && current?.permission==='owner' && /^[\w-]{1,200}$/.test(favorite)
   history.replaceState(null,'','#'+fragment);
 }
 if (itineraryView && current?.data.location && navigator.onLine) byId('load-weather').click();
-if (itineraryView && current?.permission==='owner' && id && !current.data.stops.length) {
+if (itineraryView && current?.permission==='owner' && id) {
   const draftKey='draft-selection:'+id;
   const saved=sessionStorage.getItem(draftKey);
-  if (saved) {
-    const settings=JSON.parse(saved);
+  const settings=saved?JSON.parse(saved):null;
+  if (settings && (settings.camping || !current.data.stops.length)) {
     const preview=byId('itinerary-preview');
     preview.append(byId('multi-status'),byId('multi-results'));
     byId('itinerary-preview-actions').append(byId('multi-cancel'),byId('multi-apply'));
@@ -2385,6 +2394,16 @@ if (itineraryView && current?.permission==='owner' && id && !current.data.stops.
     if (settings.campNeedsCheck) {
       const note=node('p',lang==='ko'?'선택한 캠핑장의 미확인 시설과 예약 가능 여부는 공식 안내에서 확인해 주세요. 아래 일정은 검토용 초안입니다.':'Check unverified facilities and availability with the operator. The itinerary below is a draft.');
       note.className='muted';preview.prepend(note);
+    }
+    if (settings.camping && current.data.location) {
+      const loc=current.data.location;
+      const origin=current.data.tripDetails?.origin;
+      const access=node('p',lang==='ko'?'캠핑장 접근 확인 · 실제 배차·운행은 길찾기에서 확인':'Campsite access · Check transit service in directions');
+      for (const [mode,label] of [['driving',lang==='ko'?'자차 길찾기':'Driving'],['transit',lang==='ko'?'기차·버스 길찾기':'Train and bus']]) {
+        const link=exteriorLink('https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',destination:`${loc.latitude},${loc.longitude}`,travelmode:mode,...(origin?{origin}:{})}),'directions');
+        link.textContent=label;access.append(' · ',link);
+      }
+      preview.prepend(access);
     }
     const prefs=current.data.travelPreferences;
     const request=[
