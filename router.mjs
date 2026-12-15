@@ -185,7 +185,7 @@ async function readBody(req) {
 
 export function buildRouter({store,weather,maps,ai,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
   const suggest=suggestionsWith(weather,ai,backpackingProvider,makeOfficialCamping(),maps);
-  const plan=makePlanner(maps,ai);
+  const plan=makePlanner(maps,ai,backpackingProvider);
   const swap=makeSwapReview(maps,weather,Date.now,stableSecret);
   return async function route(req,res) {
     const timing=requestTiming();

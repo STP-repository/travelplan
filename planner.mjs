@@ -73,7 +73,13 @@ export function openingStatus(place,date,start,end,today) {
   return known ? 'usualHours' : null;
 }
 
-export function makePlanner(maps,request) {
+const recoverySchema={type:'object',additionalProperties:false,required:['searches'],properties:{searches:{
+  type:'array',maxItems:2,items:{type:'object',additionalProperties:false,required:['index','query','tool'],properties:{
+    index:{type:'integer'},query:{type:'string'},tool:{type:'string',enum:['place_search','typed_search','open_map']},
+  }},
+}}};
+
+export function makePlanner(maps,request,openMaps=maps) {
   return async function plan(input,signal,timing) {
     const {location,date,first,last,preferences,limit,mode,lang,exclude,profile}=input;
     const occupied=(input.occupied ?? []).toSorted((a,b)=>a.time.localeCompare(b.time));
@@ -195,6 +201,41 @@ export function makePlanner(maps,request) {
           .then(places=>places.map(place=>({...place,nearby:true})));
         return maps.planningSearch(slot.query,location,lang,slot.type);
       })));
+    }
+    const excluded=new Set([...exclude,...occupied.map(stop=>stop.placeId)]);
+    const gaps=slots.flatMap((slot,index)=>{
+      const result=matches[index];
+      if (official[index].some(place=>!excluded.has(place.id)) || result.reason?.code==='mapsBusy' ||
+          result.value?.some?.(place=>!excluded.has(place.id))) return [];
+      return [{index,query:slot.query,type:slot.type ?? '',failure:result.status==='rejected'?'provider_error':'no_new_places'}];
+    });
+    if (gaps.length && !signal?.aborted) {
+      const deadline=AbortSignal.timeout(7500);
+      const recoverySignal=signal?AbortSignal.any([signal,deadline]):deadline;
+      const tools=['place_search',...(maps.recommendationSearch?['typed_search']:[]),...(openMaps!==maps?['open_map']:[])];
+      const recovery=await request({name:'repair_place_search',schema:recoverySchema,signal:recoverySignal,
+        input:{destination:location.name,lang,preferences,tools,gaps},
+        instructions:'Choose at most two searches to repair the reported lookup failures. Return only a supplied index and tool with a different search query for the same place type and area. Prefer open_map for failing providers when available, typed_search for a precise category, or place_search for an alternate local term. Never relax exclusions, food type or location. Use no search if none is suitable.',
+      }).catch(()=>null);
+      signal?.throwIfAborted();
+      const eligible=new Map(gaps.map(gap=>[gap.index,gap]));
+      const selected=new Map();
+      for (const row of Array.isArray(recovery?.searches)?recovery.searches.slice(0,2):[]) {
+        const gap=eligible.get(row?.index);
+        const query=typeof row?.query==='string'?row.query.trim():'';
+        if (gap && query && query.length<=140 && normalize(query)!==normalize(gap.query) && tools.includes(row.tool) &&
+            (row.tool!=='typed_search' || gap.type)) selected.set(gap.index,{tool:row.tool,query});
+      }
+      await Promise.all([...selected].map(async ([index,{tool,query}])=>{
+        const provider=tool==='open_map'?openMaps:maps;
+        const type=slots[index].type;
+        try {
+          const values=tool==='typed_search' ? (await provider.recommendationSearch(query,location,lang,type)).map(place=>({...place,nearby:true})) :
+            await provider.planningSearch(query,location,lang,type);
+          if (Array.isArray(values) && values.length) matches[index]={status:'fulfilled',value:values};
+        } catch {}
+      }));
+      signal?.throwIfAborted();
     }
     timing?.mark('place_search',searchesStarted);
     const checksStarted=performance.now();

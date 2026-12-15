@@ -9,6 +9,25 @@ const input={location,date:'2027-05-01',first:'09:00',last:'17:00',preferences:'
   limit:5,mode:'WALK',lang:'en',exclude:['visited']};
 const venue=(id,options={})=>({id,name:id,address:'Paris',localities:['Paris'],regular:allDay,...options});
 
+test('the model selects an available backup search after an actual provider error',async()=>{
+ const searches=[];
+ const maps={planningSearch:async()=>{throw new Error('upstream');}};
+ const alternate={planningSearch:async(query,city)=>{
+   searches.push([query,city.name]);
+   return [venue('verified-museum')];
+ }};
+ const plan=makePlanner(maps,async({name,input:args})=>{
+   if (name==='day_visit_slots') return {visits:[{time:'10:00',endTime:'11:00',query:'local museum'}]};
+   assert.equal(name,'repair_place_search');
+   assert.equal(args.gaps[0].failure,'provider_error');
+   assert.ok(args.tools.includes('open_map'));
+   return {searches:[{index:0,query:'history museum',tool:'open_map'},{index:99,query:'somewhere else',tool:'open_map'}]};
+ },alternate);
+ const result=await plan({...input,date:'2027-05-02'});
+ assert.deepEqual(searches,[['history museum','Paris']]);
+ assert.deepEqual(result.visits.map(visit=>visit.place.id),['verified-museum']);
+});
+
 test('opening hour proofs respect planned date, closures, split periods and week wrap',()=>{
  const regular=[{open:point(1,9),close:point(1,12)},{open:point(1,14),close:point(1,18)}];
  assert.equal(openingStatus({regular},'2027-05-03',600,660,'2027-04-24'),'usualHours');
