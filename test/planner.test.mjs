@@ -18,6 +18,26 @@ test('fully specified time windows use place and hours validation without AI',as
  assert.deepEqual(result.visits.map(visit=>[visit.place.id,visit.time,visit.endTime,visit.protection]),[['museum','10:00','11:00','fixed']]);
 });
 
+test('program planning retries an empty typed lookup using the same category',async()=>{
+ const requested=[];
+ const provider={
+   recommendationSearch:async()=>[],
+   planningSearch:async(_query,_location,_lang,type)=>{
+     requested.push(type);
+     return [venue('museum',{types:['museum']})];
+   },
+ };
+ const skip={kind:'skip',choices:[]};
+ const slots={breakfast:skip,lunch:skip,dinner:skip,
+   morning:{kind:'select',choices:['museum'],first:'10:00',last:'11:00'}};
+ const plan=makePlanner(provider,async()=>assert.fail('program recovery invoked AI'));
+ const result=await plan({...input,preferences:'',profile:{style:'',slots},
+   journey:{kind:'general',start:input.date,end:input.date}});
+ assert.ok(requested.includes('museum'));
+ assert.ok(requested.length<=2);
+ assert.equal(result.visits[0].place.id,'museum');
+});
+
 test('structured day trip uses program slots between verified outbound and return travel',async()=>{
  const engine=makePlanner({
    planningSearch:async(_query,_location,_lang,type)=>[venue(type,{types:[type]})],

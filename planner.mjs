@@ -408,7 +408,16 @@ export function makePlanner(maps,request,openMaps=maps) {
       if (official[index].some(eligible) || result.reason?.code==='mapsBusy' || result.value?.some?.(eligible)) return [];
       return [{index,query:slot.query,type:slot.type ?? '',failure:result.status==='rejected'?'provider_error':'no_new_places'}];
     });
-    if (gaps.length && !signal?.aborted && !programRows && !aiUnavailable) {
+    if (gaps.length && !signal?.aborted && (programRows || aiUnavailable)) {
+      const alternatives=gaps.filter(gap=>gap.type && (maps.recommendationSearch || openMaps!==maps)).slice(0,2);
+      for (const {index,type} of alternatives) {
+        signal?.throwIfAborted();
+        try {
+          const rows=await openMaps.planningSearch(type.replaceAll('_',' '),location,lang,type);
+          if (Array.isArray(rows) && rows.some(eligible)) matches[index]={status:'fulfilled',value:rows};
+        } catch {}
+      }
+    } else if (gaps.length && !signal?.aborted) {
       const deadline=AbortSignal.timeout(7500);
       const recoverySignal=signal?AbortSignal.any([signal,deadline]):deadline;
       const tools=['place_search',...(maps.recommendationSearch?['typed_search']:[]),...(openMaps!==maps?['open_map']:[])];

@@ -2162,12 +2162,25 @@ const multiDay=initMultiDay({
   getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
   getOrigin:()=>byId('trip-origin').value.trim(),
   getSavedDates:()=>current?.data.stops.map(stop=>stop.date) ?? [],
-  getBudgetStatus:()=>{
-    const raw=byId('budget-ceiling').value.trim();
-    const hasCeiling=Boolean(raw && validAmount(raw));
-    const over=hasCeiling && current?.data.budget?.currency===byId('budget-currency').value.trim().toUpperCase() &&
-      expenseData(current.data).total>Math.round(Number(raw)*1000);
-    return {hasCeiling,over};
+  getBudgetStatus:(replacedDates=[])=>{
+    const ceiling=byId('budget-ceiling').value.trim();
+    const currency=byId('budget-currency').value.trim().toUpperCase();
+    const people=Number(byId('budget-people').value);
+    if (!ceiling) return {hasCeiling:false};
+    if (!validAmount(ceiling) || !/^[A-Z]{3}$/.test(currency) || !Number.isInteger(people) || people<1 || people>999) {
+      return {hasCeiling:true};
+    }
+    const replacing=new Set(replacedDates);
+    const stops=[...entries.children].flatMap(row=>{
+      const date=row.querySelector('[data-field=date]').value;
+      if(replacing.has(date))return [];
+      const fields=Object.fromEntries([...row.querySelectorAll('[data-cost]')].map(field=>[field.dataset.cost,field.value]));
+      return [{date,...(validAmount(fields.costAmount.trim())?{cost:{
+        value:fields.costAmount.trim(),unit:fields.costUnit,kind:fields.costKind,certainty:fields.costCertainty,
+      }}:{})}];
+    });
+    const {total}=expenseData({stops,budget:{people}});
+    return {hasCeiling:true,over:total>Math.round(Number(ceiling)*1000)};
   },
   onGenerationDone:()=>{void import('./day-preferences.js').then(({refreshAiUsage})=>refreshAiUsage(lang));},
   getJourneyContext:()=>{

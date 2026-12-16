@@ -351,7 +351,8 @@ export function initMultiDay(ui) {
       const ko=getLang()==='ko';
       const overall=summarizeJourneyQuality({start:valid.a,end:valid.b,
         days:checks.map(([date,{result}])=>({date,quality:result.quality})),
-        savedDates:ui.getSavedDates?.() ?? [],budget:ui.getBudgetStatus?.()});
+        savedDates:ui.getSavedDates?.() ?? [],
+        budget:ui.getBudgetStatus?.(checks.filter(([,entry])=>entry.replacement!==undefined && entry.result.visits.length).map(([date])=>date))});
       const labels=ko?['전체 날짜','출발·귀가','장소 좌표','시간과 이동','영업시간','필수·제외 조건','유형별 활동','식사·활동 균형','예산']:
         ['All dates','Departure and return','Place coordinates','Timing and transfers','Opening hours','Requirements and exclusions','Required activities','Meals and activities','Budget'];
       const states=ko?{pass:'통과',fail:'미충족',unverified:'미확인',not_applicable:'해당 없음'}:
