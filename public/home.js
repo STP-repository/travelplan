@@ -528,6 +528,7 @@ async function analyzeNarrative(timeout=35000) {
   if (!Number.isFinite(timeout)) timeout=35000;
   const text=byId('prefs-input').value.trim();
   const info=byId('narrative-status'),button=byId('narrative-analyze');
+  if (button.disabled) return;
   if (!text) {info.textContent=t('analysisMissing');return;}
   button.disabled=true;
   info.textContent=t('analyzing');
@@ -553,6 +554,16 @@ function confirmedAnalysis() {
   if (mode!==3 || !analyzed || analysisText!==byId('prefs-input').value.trim()) return;
   return {...analyzed,departure:byId('origin-input').value.trim(),scope:getScope(),
     start:byId('date-start').value,end:byId('date-end').value};
+}
+
+function applyAnalyzedTripDetails(body,analysis,origin) {
+  const {departureTime,returnTime,people,budget,currency}=analysis ?? {};
+  if (origin || departureTime || returnTime) body.tripDetails={
+    ...(origin?{origin}:{}),...(departureTime?{departureTime}:{}),...(returnTime?{returnTime}:{}),
+  };
+  if (people>=1 && people<=999 && /^[A-Z]{3}$/.test(currency) && budget>=0 && budget<1e9) {
+    body.budget={people,currency,ceiling:budget?String(Math.round(budget*1000)/1000):''};
+  }
 }
 
 // ── Style chips ────────────────────────────────────────────────────
@@ -678,13 +689,12 @@ async function createDirectTrip(start, end, analysis) {
     if (!plan) {showFormError(t('recPlanInvalid'));return;}
     const body = {destination:locationData.name,start,end,stops:[],location:locationData};
     const origin=byId('origin-input').value.trim();
-    if(origin)body.tripDetails={origin};
+    applyAnalyzedTripDetails(body,analysis,analysis?.departure || origin);
     if (!byId('rec-plan-mode').dataset.userChoice && (origin || (locationData.countryCode && locationData.countryCode!=='KR'))) {
       plan.mode='TRANSIT';
     }
     if (analysis) {
       body.travelPreferences={styles:getSelectedStyles(),foodTypes:getSelectedFoods(),request:byId('prefs-input').value.trim(),analysis};
-      if (analysis.departure) body.tripDetails={origin:analysis.departure};
       if (analysis.localTransport) plan.mode=analysis.localTransport;
     }
     const r = await fetch('/api/trips', {
@@ -1123,7 +1133,7 @@ async function selectCandidate(idx, start, end, selectedCamp) {
       const peopleStr=people>1?(lang==='ko'?`, ${people}명`:`, ${people} people`):'';
       body.travelPreferences={...(body.travelPreferences??{}),request:[typeName+peopleStr,request].filter(Boolean).join('\n')};
     }
-    if (origin) body.tripDetails={origin};
+    applyAnalyzedTripDetails(body,analysis,origin);
     const r = await fetch('/api/trips', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(body), signal: AbortSignal.timeout(12000),
@@ -1442,6 +1452,7 @@ function applyLang() {
     if (!text) { byId('home-story').focus(); return; }
     setMode(3);
     byId('prefs-input').value = text;
+    void analyzeNarrative();
   });
 
   setDefaultDates();

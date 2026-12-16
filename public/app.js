@@ -2165,7 +2165,10 @@ const multiDay=initMultiDay({
     const mustVisit=byId('trip-must-visit').value.trim() || undefined;
     const exclude=byId('trip-exclude').value.trim() || undefined;
     const {foodTypes,styles,analysis}=preferences;
+    const travelMode=analysis?.localTransport==='DRIVE' || preferences.transport?.includes('car') && !preferences.transport?.includes('public')
+      ? 'DRIVE':'TRANSIT';
     return {departureTime,returnTime,maxTravelHours,accommodation,mustVisit,exclude,foodTypes,styles,
+      ...(byId('trip-origin').value.trim()?{travelMode}:{}),
       ...(analysis?{people:analysis.people,budget:analysis.budget,currency:analysis.currency,food:analysis.food,required:analysis.required.slice(0,500),excluded:analysis.excluded.slice(0,500)}:{})};
   },
   occupiedForDate,
@@ -2299,6 +2302,7 @@ form.addEventListener('submit', async event => {
       setTripAddress(id,key);
     }
     apply(result,{preserveDrafts});
+    if(preserveDrafts)multiDay.confirmSaved();
     void syncWeatherWatch();
     status('saved');
     byId('status').scrollIntoView({behavior:'smooth',block:'nearest'});

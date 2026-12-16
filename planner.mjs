@@ -157,7 +157,9 @@ export function makePlanner(maps,request,openMaps=maps) {
       if(start<0 || end>=1440)return [];
       return [{date,time:formatPlanTime(start),endTime:formatPlanTime(end),activityKind:kind,
         name:kind==='departure'?(lang==='ko'?'출발 및 이동':'Departure and travel'):(lang==='ko'?'귀가 이동':'Return travel'),
-        location:input.journey.origin}];
+        location:[input.journey.origin,location.name,route.travelMode ?? input.journey.travelMode,
+          Number.isFinite(route.distanceMeters)?(route.distanceMeters/1000).toFixed(1)+' km':'',
+          duration+(lang==='ko'?'분':' min')].filter(Boolean).join(' · ')}];
     });
     const occupied=[...(input.occupied ?? []),...edgeActivities.map(stop=>stop.activityKind==='departure'
       ? {...stop,time:'00:00'}:{...stop,endTime:'24:00'})].sort((a,b)=>a.time.localeCompare(b.time));
@@ -187,7 +189,12 @@ export function makePlanner(maps,request,openMaps=maps) {
       !/관광\s*(?:제외|생략|없이|하지)|캠핑장에만|(?:no|skip)\s+sightseeing/iu.test(preferences);
     const effectiveLimit=limit;
     const purposes=[primaryPurpose,...purposeInfo.secondary];
-    const activityNeeds=[...(purposes.includes('sightseeing')?['tourist_attraction']:[]),...(purposes.includes('rest')?['park']:[])];
+    const activityNeeds=[];
+    if (input.styles?.includes('history')) activityNeeds.push('historical_place');
+    if (input.styles?.includes('shopping')) activityNeeds.push('shopping_mall');
+    if (primaryPurpose==='backpacking') activityNeeds.push('hiking_area');
+    if (purposes.includes('sightseeing') && !activityNeeds.length) activityNeeds.push('tourist_attraction');
+    if (purposes.includes('rest')) activityNeeds.push('park');
     if (journey?.kind==='general' && primaryPurpose==='automatic' && !activityNeeds.length) {
       activityNeeds.push('tourist_attraction');
       if (travelPhase==='stay' || travelPhase==='day_trip') activityNeeds.push('park');
@@ -357,11 +364,12 @@ export function makePlanner(maps,request,openMaps=maps) {
       const reservations=[...retained.map(row=>({first:row.time,last:row.endTime})),...Object.entries(rules).flatMap(([key,entry])=>
         key!==slot && entry.kind!=='skip' && entry.first && entry.last?[{first:entry.first,last:entry.last}]:[])];
       const preferred=minute(({breakfast:'08:00',morning:'10:00',lunch:'12:00',afternoon:'14:00',dinner:'18:00',evening:'19:30'})[slot]);
+      const defaultCutoff=({breakfast:'10:30',morning:'12:00',lunch:'15:00',afternoon:'18:00',dinner:'21:00',evening:'23:00'})[slot];
       const primaryChoice=rule.choices[0] ?? (mealTypes.length?mealTypes[weekday%mealTypes.length]:'restaurant');
       const duration=['supermarket','food_shop'].includes(primaryChoice)?30:45;
       const window=available.flatMap(span=>{
         const firstMinute=Math.max(minute(span.first),rule.first?minute(rule.first):preferred);
-        const limitMinute=Math.min(minute(span.last),rule.last?minute(rule.last):1440);
+        const limitMinute=Math.min(minute(span.last),rule.last?minute(rule.last):minute(defaultCutoff));
         for (let time=firstMinute;time+duration<=limitMinute;time+=15) {
           const start=clock(time),end=clock(time+duration);
           if (!reservations.some(other=>start<other.last&&end>other.first)) return [{time:start,endTime:end}];

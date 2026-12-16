@@ -379,6 +379,7 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
             (journey.accommodation!==undefined && !['hotel','hostel','airbnb','resort','camping','pension','guesthouse'].includes(journey.accommodation)) ||
             (journey.departureTime!==undefined && !planTime(journey.departureTime)) ||
             (journey.returnTime!==undefined && !planTime(journey.returnTime)) ||
+            (journey.travelMode!==undefined && !['DRIVE','TRANSIT'].includes(journey.travelMode)) ||
             (journey.exclude!==undefined && !string(journey.exclude,1200)) ||
             (journey.maxTravelHours!==undefined && !(Number.isFinite(journey.maxTravelHours) && journey.maxTravelHours>0 && journey.maxTravelHours<=24)))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
@@ -400,7 +401,8 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
           const origins=await weather.search(journey.origin,lang,location.timezone==='Asia/Seoul'?'KR':undefined).catch(()=>[]);
           const origin=origins.length===1?origins[0]:null;
           if(origin && origin.timezone===location.timezone) {
-            const routePoints=(from,to)=>(backpackingProvider ?? maps).routePoints(from,to,mode).catch(()=>null);
+            const edgeMode=journey.travelMode ?? (mode==='DRIVE'?'DRIVE':'TRANSIT');
+            const routePoints=(from,to)=>(backpackingProvider ?? maps).routePoints(from,to,edgeMode).catch(()=>null);
             if(departs)edgeTravel.push({kind:'departure',time:departs,route:await routePoints(origin,location)});
             if(returns)edgeTravel.push({kind:'return',time:returns,route:await routePoints(location,origin)});
           }

@@ -36,6 +36,9 @@ const koreanAreas={
   대구:[[35.87,128.60],'대구광역시'],
   광주:[[35.16,126.85],'광주광역시'],
   순천:[[34.95,127.49],'전라남도'],
+  원주:[[37.34,127.92],'강원특별자치도'],
+  진주:[[35.18,128.12],'경상남도'],
+  안동:[[36.57,128.73],'경상북도'],
 };
 const nearCity=(place,center)=>Number.isFinite(place.latitude) && Number.isFinite(place.longitude) &&
   Math.hypot(place.latitude-center[0],place.longitude-center[1])<0.28;
@@ -147,7 +150,8 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       const matches=await weather.search(item.city,nativeKorean ? 'ko' : 'en',item.country);
       const cityNorm=item.city.normalize('NFKC').trim().toLowerCase();
       const cityBase=stripAdmin(cityNorm);
-      const knownName=item.country==='KR' && (koreanAlias(cityBase) || cityBase);
+      const canonical=item.country==='KR' && domesticPlaceAlias(item.city);
+      const knownName=item.country==='KR' && (canonical?stripAdmin(canonical):koreanAlias(cityBase) || cityBase);
       const gyeonggiGwangju=knownName==='광주' && /경기(?:도)?\s*광주|Gwangju.{0,24}Gyeonggi/i.test(input.preferences ?? '');
       const area=gyeonggiGwangju?[[37.41,127.26],'경기도']:koreanAreas[knownName];
       const verifiedMatches=matches.filter(row=>{
@@ -155,6 +159,7 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
         const rowNorm=row.name.normalize('NFKC').trim().toLowerCase();
         const rowBase=stripAdmin(rowNorm);
         return rowNorm===cityNorm || rowBase===cityBase ||
+          (canonical && domesticPlaceAlias(row.name)===canonical) ||
           (item.country==='KR' && koreanAlias(cityBase) && koreanAlias(cityBase)===koreanAlias(rowBase)) ||
           rowNorm.startsWith(cityNorm+' ') || cityNorm.startsWith(rowNorm+' ');
       });

@@ -7,6 +7,7 @@ const domesticNames=[
   ['제주특별자치도','제주도','Jeju Island'],['제주시','제주','Jeju'],
   ['강릉시','강릉','Gangneung'],['평창군','평창','Pyeongchang'],['순천시','순천','Suncheon'],
   ['전주시','전주','Jeonju'],['경주시','경주','Gyeongju'],['속초시','속초','Sokcho'],
+  ['원주시','원주','Wonju'],['진주시','진주','Jinju','Chinju'],['안동시','안동','Andong'],
 ];
 const searchAliases=new Map(domesticNames.flatMap(([official,...aliases])=>
   [official,...aliases].map(name=>[name.toLowerCase(),official])));

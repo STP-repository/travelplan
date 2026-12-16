@@ -1,5 +1,16 @@
 import {expect,test} from '@playwright/test';
 
+test('the home narrative submits the original text through travel request analysis',async({page})=>{
+ const story='남양주에서 부산으로 2박 3일 여행';
+ await page.route('**/api/travel-request',route=>route.fulfill({status:503}));
+ await page.goto('/');
+ await page.locator('#home-story').fill(story);
+ const request=page.waitForRequest(req=>new URL(req.url()).pathname==='/api/travel-request');
+ await page.locator('#home-story-btn').click();
+ expect((await request).postDataJSON()).toMatchObject({text:story,lang:'ko'});
+ await expect(page.locator('#prefs-input')).toHaveValue(story);
+});
+
 test('today’s shared AI budget is shown as an accessible meter',async({page})=>{
   await page.setViewportSize({width:320,height:700});
   await page.route('**/api/ai-usage',route=>route.fulfill({json:{used:2250,remaining:6750,operatingLimit:9000,resetAt:'2026-12-16T00:00:00Z'}}));

@@ -20,6 +20,10 @@ export function parseRequestAnalysis(value) {
     }
   }
   result.departure=result.departure.replace(/^[:：]\s*/u,'');
+  if (/^\d+\s*박\s*\d+\s*일$/u.test(result.journey)) result.journey='';
+  for (const key of ['departureTime','returnTime']) {
+    if (/^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(value[key] ?? '')) result[key]=value[key];
+  }
   if (result.departure.length>100 || !['','global','korea','overseas'].includes(result.scope) ||
       !['','WALK','TRANSIT','DRIVE','BICYCLE'].includes(result.localTransport) ||
       !['start','end'].every(key=>!result[key] || /^\d{4}-\d{2}-\d{2}$/.test(result[key])) ||
@@ -48,5 +52,16 @@ export async function analyzeTravelRequest(ai,text,lang,signal) {
   }
   analysis.destination=analysis.destination.replace(/^(?:we are traveling to|i (?:want to go|am going) to|destination is)\s+/iu,'');
   analysis.departure=analysis.departure.replace(/^(?:our starting point is|we are (?:leaving|departing) from|departure is)\s+/iu,'');
+  if (analysis.localTransport==='DRIVE' &&
+      /(?:차량|자차|렌터카|자동차)\s*(?:미사용|없이|제외|안\s*씀)|\b(?:no car|without a car|no rental car)\b/iu.test(text)) {
+    analysis.localTransport='';
+  }
+  for (const [key,activity] of [['departureTime','출발'],['returnTime','귀가|귀환']]) {
+    const explicit=text.match(new RegExp(`(오전|오후)\\s*(1[0-2]|[1-9])\\s*시(?:\\s*(\\d{1,2})\\s*분)?\\s*(?:이전|까지|이내|에)?\\s*(?:${activity})`,'u'));
+    if (explicit && Number(explicit[3] ?? '0')<60) {
+      const hours=Number(explicit[2])%12+(explicit[1]==='오후'?12:0);
+      analysis[key]=`${String(hours).padStart(2,'0')}:${(explicit[3] ?? '0').padStart(2,'0')}`;
+    }
+  }
   return analysis;
 }

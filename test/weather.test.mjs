@@ -77,3 +77,14 @@ test('Busan aliases query the metropolitan city in South Korea', async()=>{
  });
  for (const name of ['부산','Busan']) assert.deepEqual((await provider.search(name,'ko')).map(row=>row.id),[2]);
 });
+
+test('Korean regional-city aliases use the administrative name in geocoding',async()=>{
+ for(const [query,name] of [['Wonju','원주시'],['Jinju','진주시'],['Andong','안동시']]){
+   const provider=makeWeatherProvider({OPEN_METEO_EVALUATION:'1'},async url=>{
+     assert.equal(url.searchParams.get('name'),name);
+     assert.equal(url.searchParams.get('countryCode'),'KR');
+     return response({results:[{id:1,name,country_code:'KR',latitude:36,longitude:128,timezone:'Asia/Seoul'}]});
+   });
+   assert.equal((await provider.search(query,'ko'))[0].name,name);
+ }
+});

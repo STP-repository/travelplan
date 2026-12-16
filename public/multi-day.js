@@ -535,6 +535,7 @@ export function initMultiDay(ui) {
         ...(context.departureTime?{departureTime:context.departureTime}:{}),
         ...(context.returnTime?{returnTime:context.returnTime}:{}),
         ...(context.maxTravelHours?{maxTravelHours:context.maxTravelHours}:{}),
+        ...(context.travelMode?{travelMode:context.travelMode}:{}),
         ...(context.exclude?{exclude:context.exclude}:{})};
       const historyKey=JSON.stringify([location.latitude,location.longitude,journey.start,journey.end]);
       let recentPlaces=[];
@@ -609,8 +610,14 @@ export function initMultiDay(ui) {
         const places=[...new Map([...recentPlaces,...generatedPlaces].reverse().map(place=>[place.id,place])).values()].slice(0,60);
         try {sessionStorage.setItem('dh-recent-draft',JSON.stringify({key:historyKey,places}));} catch {}
       }
-      const confirmed=[...previews.values()].some(entry=>entry.result?.visits.length);
-      message(signalController.signal.aborted?'multiCancelled':confirmed?'multiReview':'multiNoVerified');
+      const resultsForRun=days.map(date=>previews.get(date)?.result);
+      const generated=resultsForRun.some(result=>result?.visits.length || result?.activities?.length);
+      const partial=resultsForRun.some(result=>!result || !(result.visits.length || result.activities?.length) ||
+        Object.values(result.quality ?? {}).some(state=>state==='fail' || state==='unverified'));
+      if (signalController.signal.aborted) message('multiCancelled');
+      else if (!generated) message('multiNoVerified');
+      else if (partial) status.textContent=getLang()==='ko'?'부분 일정입니다. 날짜별 미확정 항목을 확인하세요.':'Partial itinerary. Review the unverified items for each date.';
+      else message('multiReview');
       if(!signalController.signal.aborted) performance.measure('travel-itinerary-finished',{start:requestStarted,end:performance.now()});
     } finally {
       if (status.textContent.startsWith('일정 생성 중') || status.textContent.startsWith('Generating itinerary')) status.replaceChildren();
@@ -662,6 +669,9 @@ export function initMultiDay(ui) {
       renderDates();
       generate.click();
       return valid.count-count;
+    },
+    confirmSaved() {
+      if (!running) message(null);
     },
     restore(profiles,{keepOutside=false}={}){
       if(!keepOutside)profileMap.clear();
