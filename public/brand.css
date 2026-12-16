@@ -23,6 +23,10 @@
 .ai-usage summary::-webkit-details-marker{display:none}
 .ai-usage progress{width:clamp(2.25rem,7vw,5rem);height:.65rem;accent-color:#16765d}
 .ai-usage small{position:absolute;z-index:15;inset-inline-end:0;top:100%;width:min(15rem,75vw);padding:.7rem;border:1px solid #dce5df;border-radius:.6rem;background:white;color:#21463b;line-height:1.5;box-shadow:0 .3rem .8rem #0002}
+.trip-bulk-toolbar{display:flex;flex-wrap:wrap;gap:.5rem;margin-block:.5rem}
+.trip-select-control{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+.trip-select-control input[type=checkbox]{width:1.15rem;height:1.15rem;min-height:0;margin:0}
+.trip-bulk-toolbar button{min-height:44px}
 
 @media (max-width: 760px) {
   .app-brand { font-size: 1rem; }

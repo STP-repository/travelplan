@@ -35,6 +35,7 @@ const publicFiles = {
   '/app.js': ['app.js', 'text/javascript'],
   '/day-preferences.js': ['day-preferences.js', 'text/javascript'],
   '/multi-day.js': ['multi-day.js', 'text/javascript'],
+  '/trip-bulk-delete.js': ['trip-bulk-delete.js', 'text/javascript'],
   '/sw.js': ['sw.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
   '/brand.css': ['brand.css', 'text/css'],

@@ -1,4 +1,5 @@
 import { initMultiDay } from './multi-day.js';
+import { addTripBulkDelete } from './trip-bulk-delete.js';
 const messages = {
   ko: {title:'여행 일정',intro:'여행 날짜와 방문 장소를 기록하고 동행자에게 공유하세요.',editor:'일정 편집',destination:'여행지',start:'시작일',end:'종료일',add:'방문 장소 추가',save:'저장',schedule:'저장한 일정',print:'인쇄 / PDF 저장',sharing:'공유 링크',access:'권한 및 갱신 방식',view:'보기 · 실시간',edit:'공동 편집 초대 · 실시간',snapshot:'보기 · 공유 시점 보존',hours:'만료까지 시간',makeLink:'링크 생성',date:'날짜',time:'시간',name:'장소 이름',notes:'메모',remove:'장소 삭제',empty:'저장한 일정이 여기에 표시됩니다.',saved:'일정을 저장했습니다.',readOnly:'보기 전용 링크입니다.',conflict:'다른 사람이 먼저 수정했습니다. 입력 내용을 보관했으니 새로고침 전에 복사하세요.',invalid:'여행 날짜와 방문 장소 정보를 확인하세요.',duplicateTime:'같은 날짜와 시간에 방문 장소가 두 개 있습니다.',unavailable:'일정을 열 수 없습니다. 링크가 만료되었거나 취소되었을 수 있습니다.',error:'요청을 처리할 수 없습니다. 다시 시도하세요.',copy:'복사',sms:'문자',email:'이메일',device:'기기 공유',revoke:'공유 취소',revoked:'공유를 취소했습니다.',copied:'링크를 복사했습니다.',directions:'Google 지도 길찾기',updated:'새 일정이 있습니다. 입력 내용을 보존하려면 새로고침 전에 복사하세요.',offline:'연결이 끊겼습니다. 이 화면은 마지막으로 불러온 일정입니다.'},
   en: {title:'Your travel itinerary',intro:'Record your travel dates and stops, then share the itinerary with your companions.',editor:'Edit itinerary',destination:'Destination',start:'Start date',end:'End date',add:'Add a stop',save:'Save',schedule:'Saved itinerary',print:'Print / Save as PDF',sharing:'Share links',access:'Access and updates',view:'View · live updates',edit:'Invite to edit · live updates',snapshot:'View · keep this version',hours:'Hours until expiry',makeLink:'Create link',date:'Date',time:'Time',name:'Place name',notes:'Notes',remove:'Remove stop',empty:'Your saved itinerary will appear here.',saved:'Itinerary saved.',readOnly:'This link grants view access.',conflict:'Someone saved a newer version. Copy your changes before reloading.',invalid:'Check the trip dates and stop details.',duplicateTime:'Two stops have the same date and time.',unavailable:'This itinerary is unavailable. The link may have expired or been revoked.',error:'The request failed. Please try again.',copy:'Copy',sms:'Text message',email:'Email',device:'Share on device',revoke:'Revoke link',revoked:'Link revoked.',copied:'Link copied.',directions:'Directions in Google Maps',updated:'A newer itinerary is available. Copy your changes before reloading.',offline:'You are offline. This screen shows the last loaded itinerary.'},
@@ -2384,6 +2385,7 @@ async function loadMyTrips() {
     const items=await response.json();
     area.replaceChildren();
     if(!items.length){area.append(translated('p','noMyTrips'));return;}
+    const deletionRows=[];
     const fmt=new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeZone:'UTC'});
     for(const trip of items){
       const listItem=node('div');
@@ -2429,7 +2431,14 @@ async function loadMyTrips() {
       });
       listItem.append(link,dateSpan,dupBtn,delBtn);
       area.append(listItem);
+      deletionRows.push({id:trip.id,name:trip.destination,row:listItem});
     }
+    addTripBulkDelete(area,deletionRows,{
+      lang,onDeleted(ids){
+        if (ids.includes(id)) location.replace('/planner');
+        else if (ids.length && !area.querySelector('.account-trip')) area.append(translated('p','noMyTrips'));
+      },
+    });
   } catch {
     area.replaceChildren(translated('p','accessUnavailable'));
   }

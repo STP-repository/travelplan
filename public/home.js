@@ -1,4 +1,5 @@
 import { recommendationFoods,refreshAiUsage } from './day-preferences.js';
+import { addTripBulkDelete } from './trip-bulk-delete.js';
 
 const byId = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1198,6 +1199,20 @@ function renderMyTrips() {
         <button class="trip-delete-btn secondary" data-id="${esc(trip.id)}">${t('myTripsDelete')}</button>
       </div>
     </div>`).join('');
+  const rows=[...list.querySelectorAll('.trip-row')];
+  addTripBulkDelete(list,myTrips.map((trip,index)=>({id:trip.id,name:trip.destination,row:rows[index]})),{
+    lang,onDeleted(ids){
+      const removed=new Set(ids);
+      myTrips=myTrips.filter(trip=>!removed.has(trip.id));
+      renderSavedPreview();
+      if (!myTrips.length) {
+        const empty=document.createElement('p');
+        empty.className='muted';
+        empty.textContent=t('myTripsEmpty');
+        list.append(empty);
+      }
+    },
+  });
 }
 
 async function deleteTrip(id) {

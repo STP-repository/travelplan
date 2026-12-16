@@ -1,5 +1,5 @@
-const SHELL = 'world-trip-shell-v12';
-const files = ['/planner', '/app.js', '/multi-day.js', '/day-preferences.js', '/style.css', '/brand.css', '/logo.png'];
+const SHELL = 'world-trip-shell-v13';
+const files = ['/planner', '/app.js', '/multi-day.js', '/day-preferences.js', '/trip-bulk-delete.js', '/style.css', '/brand.css', '/logo.png'];
 self.addEventListener('install',event => {
   event.waitUntil((async () => {
     const planner = await fetch('/planner', {cache:'reload'});
