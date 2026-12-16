@@ -15,8 +15,8 @@
   "ai": {
     "binding": "AI"
   },
-  "durable_objects": {"bindings":[{"name":"AI_USAGE","class_name":"AiUsageBudget"}]},
-  "migrations": [{"tag":"ai-usage-v1","new_sqlite_classes":["AiUsageBudget"]}],
+  "durable_objects": {"bindings":[{"name":"AI_USAGE","class_name":"AiUsageBudget"},{"name":"MAP_LOOKUP_CACHE","class_name":"MapLookupCache"}]},
+  "migrations": [{"tag":"ai-usage-v1","new_sqlite_classes":["AiUsageBudget"]},{"tag":"map-cache-v1","new_sqlite_classes":["MapLookupCache"]}],
   "vars": {
     "OPEN_METEO_EVALUATION": "1",
     "OPENAI_TRIP_MODEL": "gpt-4o-mini"

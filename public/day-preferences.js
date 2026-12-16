@@ -245,3 +245,20 @@ export function parseDayProfile(profile,{complete=false}={}) {
   return {date:profile.date,first:profile.first,last:profile.last,mode:profile.mode,style:profile.style,
     limit:Math.min(profile.limit,5),preferences:profile.preferences,slots};
 }
+export function summarizeJourneyQuality({start,end,days,savedDates=[],budget}) {
+  const result={};
+  const dates=new Set(savedDates.filter(date=>start<=date && date<=end));
+  const drafts=days.filter(({date})=>start<=date && date<=end);
+  for (const {date,quality} of drafts) if (quality?.['Q-01']==='pass') dates.add(date);
+  const count=(Date.parse(end)-Date.parse(start))/86400000+1;
+  result['Q-01']=dates.size===count?'pass':'fail';
+  for (let number=2;number<=8;number++) {
+    const key='Q-0'+number;
+    const values=drafts.map(day=>day.quality?.[key] ?? 'unverified');
+    result[key]=values.includes('fail')?'fail':
+      new Set(drafts.map(day=>day.date)).size<count || values.includes('unverified')?'unverified':
+      values.every(state=>state==='not_applicable')?'not_applicable':'pass';
+  }
+  result['Q-09']=budget?.over?'fail':budget?.hasCeiling?'unverified':'not_applicable';
+  return result;
+}

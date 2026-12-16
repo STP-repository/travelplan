@@ -14,6 +14,7 @@ let campingPage=1;
 let destResults = [];
 let destTimer = null;
 let suggestController = null;
+let pendingSuggestion = null;
 let step=0;
 let autoTravelType=null; // null | 'domestic' | 'overseas' | 'camping'
 let autoCampType=null; // null | 'autocamp' | 'backpacking'
@@ -709,9 +710,12 @@ async function createDirectTrip(start, end, analysis) {
 }
 
 async function fetchSuggestions(start, end,more=false) {
+  const key=JSON.stringify([start,end,more,mode,getScope(),byId('origin-input').value,byId('prefs-input').value]);
+  if(pendingSuggestion===key && !suggestController?.signal.aborted)return;
   suggestController?.abort();
   suggestController = new AbortController();
   const activeRequest=suggestController;
+  pendingSuggestion=key;
   let destinationLocked=false;
   let moreCamping=false;
   const requestedCampPage=more?campingPage+1:1;
@@ -793,7 +797,7 @@ async function fetchSuggestions(start, end,more=false) {
         ...(analysis?{analysis}:{}),
         ...(styles.length || foodTypes.length ? {travelPreferences: {styles, ...(foodTypes.length?{foodTypes}:{})}} : {}),
       }),
-      signal: AbortSignal.any([suggestController.signal, AbortSignal.timeout(60000)]),
+      signal: AbortSignal.any([activeRequest.signal, AbortSignal.timeout(60000)]),
     });
     if (!r.ok) {
       const e = await r.json().catch(() => ({}));
@@ -863,6 +867,7 @@ async function fetchSuggestions(start, end,more=false) {
     byId('rec-status').textContent = t(err.name==='TimeoutError'?'aiTimeout':err instanceof TypeError?'networkError':'aiError');
     retry.hidden=false;
   } finally {
+    if (activeRequest===suggestController) pendingSuggestion=null;
     if (activeRequest===suggestController && !activeRequest.signal.aborted) {
       void refreshAiUsage(lang);
       byId('rec-more').hidden=!moreCamping && (destinationLocked || !suggestedLocations.size);

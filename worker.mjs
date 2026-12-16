@@ -6,6 +6,8 @@ import { openGitHubStore } from './github-store.mjs';
 import { makePrivateAccess } from './private-access.mjs';
 import { makeWeatherProvider } from './weather.mjs';
 import { makeOsmProvider } from './osm.mjs';
+import { makeMapLookupCache } from './map-cache.mjs';
+export { MapLookupCache } from './map-cache.mjs';
 import { makeMapsProvider } from './maps.mjs';
 import { makeAiUsage,makeCloudflareAI } from './cloudflare-ai.mjs';
 export { AiUsageBudget } from './cloudflare-ai.mjs';
@@ -25,7 +27,7 @@ export function makeWorkerRuntime(env,fetcher=fetch) {
   const store=openGitHubStore(env,fetcher);
   const weather=makeWeatherProvider({OPEN_METEO_EVALUATION:env.OPEN_METEO_EVALUATION},fetcher);
   const allowBillable=env.ALLOW_BILLABLE_APIS==='1';
-  const openMaps=makeOsmProvider(fetcher);
+  const openMaps=makeOsmProvider(fetcher,Date.now,makeMapLookupCache(env.MAP_LOOKUP_CACHE));
   const maps=allowBillable && env.GOOGLE_MAPS_SERVER_KEY ? makeMapsProvider(env,fetcher) : openMaps;
   const aiUsage=makeAiUsage(env.AI_USAGE);
   const ai=makeCloudflareAI(env,fetcher,aiUsage);

@@ -1,4 +1,4 @@
-import { choicesForSlot, groupsForSlot, dayModes, dayStyles, isCalendarDate, meals, parseDayProfile, scheduledChoices, slotLabels, slotNames } from './day-preferences.js';
+import { choicesForSlot, groupsForSlot, dayModes, dayStyles, isCalendarDate, meals, parseDayProfile, scheduledChoices, slotLabels, slotNames,summarizeJourneyQuality } from './day-preferences.js';
 
 const dayMs=86400000;
 const pageSize=7;
@@ -345,6 +345,23 @@ export function initMultiDay(ui) {
   }
   function renderPreviews() {
     results.replaceChildren();
+    const valid=range();
+    const checks=[...previews].filter(([,entry])=>entry.signature===locationKey() && entry.result?.quality);
+    if (valid && checks.length) {
+      const ko=getLang()==='ko';
+      const overall=summarizeJourneyQuality({start:valid.a,end:valid.b,
+        days:checks.map(([date,{result}])=>({date,quality:result.quality})),
+        savedDates:ui.getSavedDates?.() ?? [],budget:ui.getBudgetStatus?.()});
+      const labels=ko?['전체 날짜','출발·귀가','장소 좌표','시간과 이동','영업시간','필수·제외 조건','유형별 활동','식사·활동 균형','예산']:
+        ['All dates','Departure and return','Place coordinates','Timing and transfers','Opening hours','Requirements and exclusions','Required activities','Meals and activities','Budget'];
+      const states=ko?{pass:'통과',fail:'미충족',unverified:'미확인',not_applicable:'해당 없음'}:
+        {pass:'Passed',fail:'Unmet',unverified:'Unverified',not_applicable:'Not applicable'};
+      const details=node('details');
+      const list=node('ul');
+      details.append(node('summary',ko?'전체 여행 품질 검사':'Whole itinerary checks'),list);
+      for(const [index,state] of Object.values(overall).entries()) list.append(node('li',labels[index]+' · '+states[state]));
+      results.append(details);
+    }
     for(const [date,entry] of [...previews].sort(([a],[b])=>a.localeCompare(b))){
       const panel=node('section');
       panel.className='multi-card';
@@ -379,6 +396,25 @@ export function initMultiDay(ui) {
             access.append(link,node('br'));
           }
           panel.append(access);
+        }
+        if(entry.result.trail){
+          const ko=getLang()==='ko';
+          const {entrance,water,walk}=entry.result.trail;
+          const details=node('details');
+          details.append(node('summary',ko?'백패킹 도보 접근과 식수':'Backpacking walking access and water'));
+          for(const place of [entrance,water].filter(Boolean)){
+            const info=node('p');
+            const link=node('a',place.name);
+            link.href=place.source;link.target='_blank';link.rel='noopener';
+            info.append(link);
+            if(Number.isFinite(place.elevationMeters))info.append(' · '+place.elevationMeters+' m');
+            details.append(info);
+          }
+          if(walk) details.append(node('p',(ko?'등산로 입구에서 야영장까지 지도상 도보 경로':'Mapped walk from trailhead to campsite')+
+            ' · '+(walk.distanceMeters/1000).toFixed(1)+' km · '+Math.ceil(walk.seconds/60)+(ko?'분':' min')));
+          details.append(node('p',ko?'야영 허용, 통제 여부, 식수 이용 가능 여부 및 하산 경로는 방문 전에 확인하세요.':
+            'Confirm camping permission, access restrictions, water availability, and the descent route before visiting.'));
+          panel.append(details);
         }
         const timedCards=[];
         if (!entry.result.visits.length && !activities.length) panel.append(translated('p','draftEmpty'));
@@ -612,8 +648,10 @@ export function initMultiDay(ui) {
       }
       const resultsForRun=days.map(date=>previews.get(date)?.result);
       const generated=resultsForRun.some(result=>result?.visits.length || result?.activities?.length);
+      const datesCovered=new Set([...(ui.getSavedDates?.() ?? []),...[...previews].filter(([,entry])=>entry.signature===signature &&
+        (entry.result?.visits.length || entry.result?.activities?.length)).map(([date])=>date)].filter(date=>valid.a<=date && date<=valid.b));
       const partial=resultsForRun.some(result=>!result || !(result.visits.length || result.activities?.length) ||
-        Object.values(result.quality ?? {}).some(state=>state==='fail' || state==='unverified'));
+        Object.values(result.quality ?? {}).some(state=>state==='fail' || state==='unverified')) || datesCovered.size<valid.count;
       if (signalController.signal.aborted) message('multiCancelled');
       else if (!generated) message('multiNoVerified');
       else if (partial) status.textContent=getLang()==='ko'?'부분 일정입니다. 날짜별 미확정 항목을 확인하세요.':'Partial itinerary. Review the unverified items for each date.';

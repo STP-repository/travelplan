@@ -13,6 +13,7 @@ export async function designJourney(request,input,signal) {
   const korean=input.lang==='ko';
   const camping=['autocamp','backpacking'].includes(input.kind);
   const program={
+    source:'program',
     outbound:{focus:korean?'출발과 현지 도착':'Departure and arrival',tasks:['departure','travel',camping?'camp_setup':'sightseeing']},
     stay:{focus:korean?'현지 방문과 휴식':'Local visits and rest',tasks:['sightseeing','rest']},
     return:{focus:korean?'정리와 귀가':'Checkout and return',tasks:[camping?'camp_checkout':'travel','return']},
@@ -45,6 +46,7 @@ export async function designJourney(request,input,signal) {
 export function parseJourneyDesign(plan) {
   if (!plan || typeof plan!=='object') return null;
   const result={};
+  if (plan.source==='program') result.source='program';
   for (const key of phases) {
     const entry=plan[key];
     if (!entry || typeof entry.focus!=='string' || !entry.focus.trim() || entry.focus.length>180 ||
@@ -223,7 +225,8 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     const explicit=scheduledChoices(rules,limit);
     const programJourney=Boolean(journey && rules &&
-      (!preferences.trim() || (autoCamp && preferences.startsWith('Camping base:') && !globalPreferences.trim())));
+      (input.design?.source==='program' || !preferences.trim() ||
+        (autoCamp && preferences.startsWith('Camping base:') && !globalPreferences.trim())));
     const programRows=programJourney?[]:explicit && !preferences.trim() && !input.styles?.length && !mealTypes.length && !phasePlan &&
       explicit.every(([,rule])=>available.some(window=>rule.first>=window.first && rule.last<=window.last)) ? explicit.map(([slot,rule])=>({
         slot,choice:rule.choices[0],time:rule.first,endTime:rule.last,query:choicesForSlot(slot)[rule.choices[0]][1],
@@ -307,7 +310,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     const routeSupported=maps.supportsTravelMode?.(mode)!==false;
     if (!routeSupported) warnings.push({key:'draftNoTransfer'});
-    const accessSearch=mode==='TRANSIT' && journey && date===journey.start && openMaps.transitAccess
+    const accessSearch=(mode==='TRANSIT' || primaryPurpose==='backpacking') && journey && date===journey.start && openMaps.transitAccess
       ? openMaps.transitAccess(location,lang).catch(()=>[]) : null;
     let lastTime=first;
     const slots=[];
@@ -578,6 +581,21 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     timing?.mark('assembly_and_checks',checksStarted);
     const access=await accessSearch;
+    let trail;
+    if (primaryPurpose==='backpacking' && journey && date===journey.start && openMaps.trailAccess) {
+      const mapped=await openMaps.trailAccess(location,lang).catch(()=>[]);
+      signal?.throwIfAborted();
+      const distance=item=>Math.hypot(item.latitude-location.latitude,(item.longitude-location.longitude)*Math.cos(location.latitude*Math.PI/180));
+      const nearby=mapped.filter(hasPoint).sort((a,b)=>distance(a)-distance(b));
+      const entrance=nearby.find(place=>place.types.includes('trailhead'));
+      const water=nearby.find(place=>place.types.includes('drinking_water'));
+      const mapSource=place=>({name:place.name,source:place.source,elevationMeters:place.elevationMeters});
+      if (entrance || water) {
+        const walk=entrance && openMaps.routePoints ? await openMaps.routePoints(entrance,location,'WALK').catch(()=>null) : null;
+        trail={...(entrance?{entrance:mapSource(entrance)}:{}),...(water?{water:mapSource(water)}:{}),
+          ...(walk?{walk:{seconds:walk.seconds,distanceMeters:walk.distanceMeters}}:{})};
+      }
+    }
     let lodging;
     if (journey?.kind==='general' && date===journey.start && date!==journey.end) {
       const kind=journey.accommodation ?? 'lodging';
@@ -599,11 +617,11 @@ export function makePlanner(maps,request,openMaps=maps) {
       'Q-04':allStops.some((stop,index)=>index>0 && allStops[index-1].endTime>stop.time)?'fail':
         hasWarning('draftNoTransfer','draftExistingTransferUnknown')?'unverified':'pass',
       'Q-05':!accepted.length || accepted.some(visit=>visit.hours==='unknown')?'unverified':'pass',
-      'Q-06':purposeInfo.excludedFoodTypes?.length || excludedNames.length?'unverified':'not_applicable',
+      'Q-06':preferences || purposeInfo.excludedFoodTypes?.length || excludedNames.length?'unverified':'not_applicable',
       'Q-07':hasWarning('dayUnmetSlot','draftActivityConflict')?'fail':'unverified',
       'Q-08':mealCount>3 || (['automatic','sightseeing'].includes(primaryPurpose) && travelPhase==='stay' && !isOuting)?'fail':'pass',
       'Q-09':'unverified',
     }:undefined;
-    return {visits:accepted,warnings,...(quality?{quality}:{}),...(lodging?.length?{lodging}:{}),...(access?.length?{access}:{}),...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
+    return {visits:accepted,warnings,...(quality?{quality}:{}),...(trail?{trail}:{}),...(lodging?.length?{lodging}:{}),...(access?.length?{access}:{}),...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
   };
 }

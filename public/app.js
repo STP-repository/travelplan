@@ -1530,8 +1530,14 @@ function renderSchedule() {
       control.type='button';
       control.setAttribute('aria-pressed',String(itineraryDay===date));
       if (date) {
-        const probabilities=(days.get(date) ?? []).map(reading=>reading.precipitation_probability).filter(Number.isFinite);
+        const hourly=days.get(date) ?? [];
+        const probabilities=hourly.map(reading=>reading.precipitation_probability).filter(Number.isFinite);
         control.append(node('small',probabilities.length ? t('precipitation_probability')+' '+Math.max(...probabilities)+'%' : t('noForecast')));
+        const feelsLike=hourly.map(reading=>reading.apparent_temperature).filter(Number.isFinite);
+        if (feelsLike.length && Math.min(...feelsLike)<0) {
+          const cold=new Intl.NumberFormat(lang,{maximumFractionDigits:0}).format(Math.min(...feelsLike));
+          control.append(node('small',lang==='ko'?`최저 체감 ${cold}°C · 방한 준비 확인`:`Feels like ${cold}°C · Review cold-weather gear`));
+        }
       }
       control.addEventListener('click',()=>{
         itineraryDay=date;
@@ -2155,6 +2161,14 @@ const multiDay=initMultiDay({
   getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
   getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
   getOrigin:()=>byId('trip-origin').value.trim(),
+  getSavedDates:()=>current?.data.stops.map(stop=>stop.date) ?? [],
+  getBudgetStatus:()=>{
+    const raw=byId('budget-ceiling').value.trim();
+    const hasCeiling=Boolean(raw && validAmount(raw));
+    const over=hasCeiling && current?.data.budget?.currency===byId('budget-currency').value.trim().toUpperCase() &&
+      expenseData(current.data).total>Math.round(Number(raw)*1000);
+    return {hasCeiling,over};
+  },
   onGenerationDone:()=>{void import('./day-preferences.js').then(({refreshAiUsage})=>refreshAiUsage(lang));},
   getJourneyContext:()=>{
     const preferences=current?.data.travelPreferences ?? {};

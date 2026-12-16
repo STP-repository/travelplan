@@ -31,6 +31,7 @@ const filters={
   library:['amenity','library'],restaurant:['amenity','restaurant'],supermarket:['shop','supermarket;grocery'],
   food_shop:['shop','supermarket;grocery;convenience;greengrocer'],
   lodging:['tourism','hotel;hostel;guest_house;apartment;resort;chalet;motel'],
+  trailhead:['highway','trailhead'],drinking_water:['amenity','drinking_water'],
   hotel:['tourism','hotel'],hostel:['tourism','hostel'],guesthouse:['tourism','guest_house'],
   resort:['tourism','resort'],pension:['tourism','chalet;guest_house'],
 };
@@ -101,7 +102,9 @@ function website(v){
 function place(row,lang,zone){
  if(!['node','way','relation'].includes(row?.type)||!Number.isSafeInteger(row.id)||row.id<1)return null;
  const tags=row.tags??{};
- const name=string(tags['name:'+lang]??tags.name??tags['name:en']);
+ const name=string(tags['name:'+lang]??tags.name??tags['name:en']) ||
+   (tags.highway==='trailhead'?(lang==='ko'?'지도에 등록된 등산로 입구':'Mapped trailhead'):
+    tags.amenity==='drinking_water' && tags.drinking_water!=='no'?(lang==='ko'?'지도에 등록된 식수 시설':'Mapped drinking water'):'');
  const latitude=row.lat??row.center?.lat,longitude=row.lon??row.center?.lon;
  if(!name||!coordinate(latitude,90)||!coordinate(longitude,180))return null;
  const servesFood=['restaurant','fast_food','cafe','food_court'].includes(tags.amenity);
@@ -109,6 +112,7 @@ function place(row,lang,zone){
    const [key,value]=pair;
    if (key==='cuisine' && !servesFood) return false;
    if (type==='attraction' && (servesFood || tags.highway)) return false;
+   if (type==='drinking_water' && tags.drinking_water==='no') return false;
    return value===null ? Boolean(tags[key]) : String(tags[key]??'').split(';').some(tag=>value.split(';').includes(tag.trim()));
  }).map(([type])=>type);
  const wikimediaPage=typeof tags.wikimedia_commons==='string'&&tags.wikimedia_commons.trim()?tags.wikimedia_commons.trim():undefined;
@@ -122,6 +126,8 @@ function place(row,lang,zone){
    phone:string(tags['contact:phone']??tags.phone),website:website(tags['contact:website']??tags.website),attributions:[],
    ...(wikimediaPage?{wikimediaPage}:{}),
    ...(tags.toilets==='yes'||tags.toilets==='no'?{toilets:tags.toilets}:{}),
+   ...(typeof tags.ele==='string' && /^-?\d+(?:\.\d+)?$/.test(tags.ele) && Number(tags.ele)>=-500 && Number(tags.ele)<=9000
+     ? {elevationMeters:Number(tags.ele)}:{}),
    ...(imageUrl?{imageUrl}:{}),
  };
 }
@@ -142,21 +148,30 @@ function condition(query,type){
  return '['+JSON.stringify(k)+'='+JSON.stringify(v)+']';
 }
 
-export function makeOsmProvider(fetcher=fetch,clock=Date.now){
+export function makeOsmProvider(fetcher=fetch,clock=Date.now,persistent){
  const licensedPhotos=makeCandidatePhotos(fetcher);
  const cache=new Map(),pending=new Map(),recentPlans=new Map(),routes=new Map();
+ const retryAt=new Map();
  let reset=0,calls=0,nextRoute=0,queued=0;
  async function json(url,opts={},timeout=9500){
+   const host=new URL(url).hostname;
+   if ((retryAt.get(host) ?? 0)>clock()) throw fault(429,'mapsBusy');
    try{
      const response=await fetcher(url,{...opts,headers:{'User-Agent':'WorldTripAI personal planner/1.0'},redirect:'follow',signal:AbortSignal.timeout(timeout)});
-     if([429,504].includes(response.status))throw fault(429,'mapsBusy');
+     if(response.status===429){
+       const value=response.headers.get('Retry-After');
+       const delay=value && /^\d+$/.test(value)?Number(value)*1000:value?Date.parse(value)-clock():30000;
+       retryAt.set(host,clock()+Math.min(300000,Math.max(1000,Number.isFinite(delay)?delay:30000)));
+       throw fault(429,'mapsBusy');
+     }
+     if(response.status===504)throw fault(429,'mapsBusy');
      if(!response.ok)throw fault(502,'mapsError');
      return await response.json();
    }catch(error){if(error.status)throw error;throw fault(502,'mapsError');}
  }
  async function request(query,lang,zone,planning=false){
    const key=query+'?'+lang+'?'+zone+(planning?'?plan':'');
-   const cached=recentPlans.get(key);
+   const cached=recentPlans.get(key) ?? (planning && persistent?await persistent.get('place:'+key):null);
    if(planning && cached?.until>clock())return cached.items;
    const stalePlaces=()=>planning && cached?.staleUntil>clock()?cached.items.map(item=>{
      const {regular,current,openingHoursText,...place}=item;
@@ -198,7 +213,9 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
      const places=result.elements.map(item=>place(item,lang,zone)).filter(Boolean);
      if(planning && places.length){
        if(recentPlans.size>=100)recentPlans.delete(recentPlans.keys().next().value);
-       recentPlans.set(key,{items:places,checkedAt:new Date(clock()).toISOString(),until:clock()+120000,staleUntil:clock()+600000});
+       const entry={items:places,checkedAt:new Date(clock()).toISOString(),until:clock()+120000,staleUntil:clock()+600000};
+       recentPlans.set(key,entry);
+       if(persistent)await persistent.put('place:'+key,entry,entry.staleUntil);
      }
      for(const item of places){
        if(cache.size>=256)cache.delete(cache.keys().next().value);
@@ -302,6 +319,13 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
        'nwr(around:14000,'+point+')["amenity"~"^(restaurant|cafe|fast_food)$"]["name"];out center 100;';
      return request(area,lang,region(center));
    },
+   async trailAccess(center,lang){
+     const point=center.latitude+','+center.longitude;
+     const area=`(nwr(around:4000,${point})["highway"="trailhead"]["access"!~"^(no|private)$"];
+       nwr(around:2000,${point})["amenity"="drinking_water"]["drinking_water"!="no"]["access"!~"^(no|private)$"];);out center 28;`;
+     const rows=await request(area,lang,region(center),true);
+     return rows.filter(site=>site.types.some(type=>type==='trailhead' || type==='drinking_water'));
+   },
    details:async(id,lang)=>(await resolve([id],lang))[0],
    async photos(id,lang){
      try{
@@ -331,17 +355,17 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
      const resolvedPlaces=providerIds.length ? await resolve(providerIds,lang) : [];
      const resolved=new Map(providerIds.map((id,index)=>[id,resolvedPlaces[index]]));
      const [a,b]=[from,to].map(id=>resolved.get(id) ?? officialPlace(id,lang));
-     return routePoints(a,b,mode);
+     return routePoints(a,b,mode,true);
    },
    routePoints,
  };
- async function routePoints(a,b,mode){
+ async function routePoints(a,b,mode,publicPlaces=false){
      const profile=profiles[mode];
      if(!profile)return null;
      if(![a,b].every(place=>coordinate(place?.latitude,90)&&coordinate(place?.longitude,180)))return null;
      const coords=[a,b].map(item=>item.longitude+','+item.latitude).join(';');
      const key=profile+':'+coords;
-     const cached=routes.get(key);
+     const cached=routes.get(key) ?? (publicPlaces && persistent?await persistent.get('route:'+key):null);
      if(cached?.expires>clock())return cached.route;
      if(queued>=4)throw fault(429,'mapsBusy');
      const at=Math.max(clock(),nextRoute);
@@ -357,7 +381,9 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
        const geometry=info.geometry?.type==='LineString'&&Array.isArray(info.geometry.coordinates)&&info.geometry.coordinates.length>=2?info.geometry:null;
        const route={distanceMeters:Math.round(info.distance),seconds:info.duration,travelMode:mode,sourceKind:'osm',warnings:[],...(geometry?{geometry}:{})};
        if(routes.size>=150)routes.delete(routes.keys().next().value);
-       routes.set(key,{route,expires:clock()+300000});
+       const entry={route,expires:clock()+300000};
+       routes.set(key,entry);
+       if(publicPlaces && persistent)await persistent.put('route:'+key,entry,entry.expires);
        return route;
      }finally{queued--;}
  }
