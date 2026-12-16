@@ -39,5 +39,14 @@ export async function analyzeTravelRequest(ai,text,lang,signal) {
       'Use ISO date strings and ISO currency codes when known. Record unclear conflicts in uncertainty. Write the extracted descriptions in the requested language.',
     ].join(' '),
   });
-  return parseRequestAnalysis(result);
+  const analysis=parseRequestAnalysis(result);
+  if (!analysis) return null;
+  const statedDate=/\d{1,4}\s*(?:년|월|일(?!차|간))|\d{1,4}[-/.]\d{1,2}|오늘|내일|모레|이번\s*(?:주|달)|다음\s*(?:주|달)|[월화수목금토일]요일|주말|\b(?:today|tomorrow|next|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend|january|february|march|april|may|june|july|august|september|october|november|december)\b/iu;
+  if (!statedDate.test(text.replace(/\d+\s*박\s*\d+\s*일/gu,''))) {
+    analysis.start='';
+    analysis.end='';
+  }
+  analysis.destination=analysis.destination.replace(/^(?:we are traveling to|i (?:want to go|am going) to|destination is)\s+/iu,'');
+  analysis.departure=analysis.departure.replace(/^(?:our starting point is|we are (?:leaving|departing) from|departure is)\s+/iu,'');
+  return analysis;
 }

@@ -63,8 +63,9 @@ export function recommendationPurpose({styles=[],analysis,preferences='',backpac
 }
 
 export function matchesExcludedCuisine(place,excludedFoodTypes=[]) {
-  return excludedFoodTypes.some(type=>(place.types ?? []).includes(type) ||
-    rules[type]?.test([place.name,place.cuisine].flat().filter(Boolean).join(' ')));
+  const text=[place.name,place.cuisine].flat().filter(Boolean).join(' ');
+  return excludedFoodTypes.some(type=>(place.types ?? []).includes(type) || rules[type]?.test(text) ||
+    (type==='seafood_restaurant' && /해물|물회|횟집|수산|대구탕|코다리|생선|조개|새우|게장|shellfish|fish and chips/iu.test(text)));
 }
 
 export async function verifyPurposePlaces(provider,location,lang,purpose) {

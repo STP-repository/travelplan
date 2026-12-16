@@ -18,6 +18,22 @@ test('fully specified time windows use place and hours validation without AI',as
  assert.deepEqual(result.visits.map(visit=>[visit.place.id,visit.time,visit.endTime,visit.protection]),[['museum','10:00','11:00','fixed']]);
 });
 
+test('structured day trip uses program slots between verified outbound and return travel',async()=>{
+ const engine=makePlanner({
+   planningSearch:async(_query,_location,_lang,type)=>[venue(type,{types:[type]})],
+   route:async()=>({seconds:60,distanceMeters:100}),
+ },async()=>assert.fail('structured day invoked AI'));
+ const result=await engine({...input,preferences:'',first:'08:00',last:'19:00',
+   journey:{kind:'general',origin:'Lyon',start:input.date,end:input.date},
+   edgeTravel:[{kind:'departure',time:'09:00',route:{seconds:7200}},{kind:'return',time:'18:00',route:{seconds:7200}}],
+   profile:{style:'',slots:{}},
+ });
+ assert.ok(result.visits.some(visit=>visit.activityKind==='sightseeing'));
+ assert.ok(result.visits.every(visit=>visit.time>='11:00' && visit.endTime<='16:00'));
+ assert.equal(result.quality['Q-02'],'pass');
+ assert.equal(result.quality['Q-09'],'unverified');
+});
+
 test('a daily preference preserves trip-wide exclusions when planning and selecting a meal',async()=>{
  const engine=makePlanner({planningSearch:async()=>[
    venue('seafood',{types:['restaurant','seafood_restaurant']}),

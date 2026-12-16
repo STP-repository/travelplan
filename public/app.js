@@ -640,12 +640,15 @@ function placeCard(place) {
         const response=await fetch('/api/favorites',{method:'PUT',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({id:place.id,saved:true}),signal:AbortSignal.timeout(10000)});
         if (!response.ok) throw new Error();
+        save.setAttribute('aria-pressed','true');
+        save.textContent=t('favoriteSaved');
         indicator.replaceChildren(translated('span','favoriteSaved'));
       } catch {
         indicator.replaceChildren(translated('span','error'));
         save.disabled=false;
       }
     });
+    save.setAttribute('aria-pressed','false');
     area.append(save,indicator);
   }
   for (const attribution of place.attributions ?? []) {
@@ -678,6 +681,8 @@ function stopSearch(row, stop) {
   function select(id, place) {
     if (id) row.dataset.placeId = id;
     else delete row.dataset.placeId;
+    delete row.dataset.sourceKind;
+    if (id && ['osm','official'].includes(place?.sourceKind)) row.dataset.sourceKind=place.sourceKind;
     delete row.dataset.latitude; delete row.dataset.longitude;
     if (id && /^(osm_|official_)/.test(id) && Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
       row.dataset.latitude=String(place.latitude); row.dataset.longitude=String(place.longitude);
@@ -692,6 +697,7 @@ function stopSearch(row, stop) {
   }
   if (stop.placeId) row.dataset.placeId = stop.placeId;
   if (stop.activityKind) row.dataset.activityKind=stop.activityKind;
+  if (stop.sourceKind) row.dataset.sourceKind=stop.sourceKind;
   name.required = !stop.placeId;
   picked.hidden = unlink.hidden = !stop.placeId;
   label.append(translated('span','placeQuery'),query);
@@ -1504,7 +1510,7 @@ function renderSchedule() {
     scheduleTitle.textContent=t(scheduleTitle.dataset.text);
     const span=Math.round((Date.parse(end)-Date.parse(start))/86400000)+1;
     byId('itinerary-heading').hidden=false;
-    const length = lang === 'en'
+    const length = span===1 ? (lang==='ko'?`${destination} 당일치기`:`${destination} · Day trip`) : lang === 'en'
       ? `${destination} · ${span-1} ${span===2?'night':'nights'}, ${span} ${span===1?'day':'days'}`
       : t('itineraryLength').replace('{destination}',()=>destination).replace('{n}',String(span-1)).replace('{d}',String(span));
     byId('itinerary-title').textContent=length;
@@ -1570,7 +1576,7 @@ function filterItineraryPreviews() {
     preview.hidden=Boolean(itineraryDay && itineraryDay!==preview.dataset.previewDate);
   }
 }
-function apply(result) {
+function apply(result,{preserveDrafts=false}={}) {
   if (current?.version!==result.version) { swapReviews.clear(); swapHistory=null; }
   const nextWeatherKey=tripWeatherKey(result);
   if (nextWeatherKey!==tripWeatherKey(current)) latestWatch=null;
@@ -1589,7 +1595,7 @@ function apply(result) {
   byId('sharing').hidden = result.permission !== 'owner';
   byId('print').hidden = false;
   for (const field of ['destination','start','end']) form.elements[field].value = result.data[field];
-  multiDay.restore(result.data.dayProfiles);
+  if (!preserveDrafts) multiDay.restore(result.data.dayProfiles);
   byId('budget-currency').value=result.data.budget?.currency ?? '';
   byId('budget-people').value=result.data.budget?.people ?? '';
   byId('budget-ceiling').value=result.data.budget?.ceiling ?? '';
@@ -1819,7 +1825,8 @@ byId('language').addEventListener('click', () => {
 });
 function translate() {
   document.documentElement.lang = lang;
-  byId('language').textContent = lang === 'ko' ? 'English' : '한국어';
+  byId('language').textContent = lang === 'ko' ? 'EN' : '한국어';
+  byId('language').setAttribute('aria-label',lang==='ko'?'English':'한국어');
   for (const el of document.querySelectorAll('[data-text]')) el.textContent = t(el.dataset.text);
   byId('itinerary-tabs').setAttribute('aria-label',t('itineraryTabsLabel'));
   byId('multi-dates').setAttribute('aria-label',t('itineraryDatesLabel'));
@@ -2136,17 +2143,26 @@ function occupiedForDate(date) {
 }
 const multiDay=initMultiDay({
   byId,node,button,translated,t,form,provider,placeCard,getLang:()=>lang,onDirty:()=>{dirty=true;},
+  saveAppliedDraft:()=>{
+    savingAppliedDraft=true;
+    try {form.requestSubmit(form.querySelector('[data-text=save]'));}
+    finally {savingAppliedDraft=false;}
+  },
   readLocation:()=>selectedLocation,existingDate:existingDraftDate,
   existingIds:()=>[...new Set([...entries.children].map(row=>row.dataset.placeId).filter(Boolean))],
   getGlobalPreferences:()=>byId('draft-preferences').value.trim(),
   getFoodTypes:()=>current?.data.travelPreferences?.foodTypes ?? [],
   getTravelStyles:()=>current?.data.travelPreferences?.styles ?? [],
-  getOrigin:()=>current?.data.tripDetails?.origin,
+  getOrigin:()=>byId('trip-origin').value.trim(),
   onGenerationDone:()=>{void import('./day-preferences.js').then(({refreshAiUsage})=>refreshAiUsage(lang));},
   getJourneyContext:()=>{
-    const details=current?.data.tripDetails ?? {};
     const preferences=current?.data.travelPreferences ?? {};
-    const {departureTime,returnTime,maxTravelHours,accommodation,mustVisit,exclude}=details;
+    const departureTime=byId('trip-departure-time').value || undefined;
+    const returnTime=byId('trip-return-time').value || undefined;
+    const maxTravelHours=Number(byId('trip-max-travel').value) || undefined;
+    const accommodation=byId('trip-accommodation').value || undefined;
+    const mustVisit=byId('trip-must-visit').value.trim() || undefined;
+    const exclude=byId('trip-exclude').value.trim() || undefined;
     const {foodTypes,styles,analysis}=preferences;
     return {departureTime,returnTime,maxTravelHours,accommodation,mustVisit,exclude,foodTypes,styles,
       ...(analysis?{people:analysis.people,budget:analysis.budget,currency:analysis.currency,food:analysis.food,required:analysis.required.slice(0,500),excluded:analysis.excluded.slice(0,500)}:{})};
@@ -2173,7 +2189,7 @@ const multiDay=initMultiDay({
   addLodging:(place,...stops)=>{
     if(entries.querySelector('[data-activity-kind="lodging_checkin"]') || stops.some(stop=>
       occupiedForDate(stop.date)?.some(existing=>existing.time<stop.endTime && stop.time<existing.endTime) ?? true))return false;
-    for(const stop of stops)addStop({...stop,name:place.name,placeId:place.id,latitude:place.latitude,longitude:place.longitude,
+    for(const stop of stops)addStop({...stop,name:place.name,placeId:place.id,latitude:place.latitude,longitude:place.longitude,sourceKind:place.sourceKind,
       protection:'fixed',notes:lang==='ko'?'직접 입력한 계획 시간입니다. 예약 및 운영시간은 숙소에 확인하세요.':'Traveler-entered planning time. Confirm hours and booking with the property.'});
     dirty=true;
     return true;
@@ -2187,7 +2203,8 @@ const multiDay=initMultiDay({
   },
   acceptActivity:({location:base,...activity})=>addStop({...activity,notes:base ?? ''}),
   accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,activityKind:visit.activityKind,
-    protection:visit.protection,name:notes || p.sourceKind==='official'?p.name:'',notes,
+    protection:visit.protection,name:['osm','official'].includes(p.sourceKind)?p.name ?? '':'',notes,
+    ...(['osm','official'].includes(p.sourceKind)?{sourceKind:p.sourceKind}:{}),
     ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});},
 });
 if (itineraryView) {
@@ -2208,8 +2225,12 @@ if (itineraryView) {
 initStyleSection();
 byId('add').addEventListener('click', () => { addStop(); dirty = true; });
 byId('print').addEventListener('click', () => window.print());
+let savingTrip=false;
+let savingAppliedDraft=false;
 form.addEventListener('submit', async event => {
   event.preventDefault();
+  if (savingTrip) return;
+  const preserveDrafts=savingAppliedDraft;
   const data = Object.fromEntries(new FormData(form));
   data.stops = [...entries.children].map(row => {
     const cost=Object.fromEntries([...row.querySelectorAll('[data-cost]')].map(field=>[field.dataset.cost,field.value]));
@@ -2217,6 +2238,7 @@ form.addEventListener('submit', async event => {
       ...Object.fromEntries([...row.querySelectorAll('[data-field]')].map(field=>[field.dataset.field,field.value])),
       ...(row.dataset.placeId ? {placeId:row.dataset.placeId} : {}),
       ...(row.dataset.activityKind ? {activityKind:row.dataset.activityKind} : {}),
+      ...(row.dataset.sourceKind ? {sourceKind:row.dataset.sourceKind} : {}),
       ...(row.dataset.mode ? {mode:row.dataset.mode} : {}),
       ...(row.dataset.latitude !== undefined && row.dataset.longitude !== undefined ? {latitude:Number(row.dataset.latitude),longitude:Number(row.dataset.longitude)} : {}),
       ...(cost.costAmount.trim() ? {cost:{value:cost.costAmount.trim(),kind:cost.costKind,unit:cost.costUnit,certainty:cost.costCertainty}} : {}),
@@ -2268,18 +2290,19 @@ form.addEventListener('submit', async event => {
   if (current) data.version = current.version;
   const submit = event.submitter;
   if (submit) submit.disabled = true;
+  savingTrip=true;
   try {
     const result = await api(id ? 'PUT' : 'POST','',data);
     if (!id) {
       ({ id,key } = result);
       setTripAddress(id,key);
     }
-    apply(result);
+    apply(result,{preserveDrafts});
     void syncWeatherWatch();
     status('saved');
     byId('status').scrollIntoView({behavior:'smooth',block:'nearest'});
   } catch (error) { failure(error); }
-  finally { if (submit) submit.disabled = false; }
+  finally { savingTrip=false;if (submit) submit.disabled = false; }
 });
 shareForm.addEventListener('submit', async event => {
   event.preventDefault();
@@ -2466,7 +2489,7 @@ if (itineraryView && current?.permission==='owner' && id) {
       const origin=current.data.tripDetails?.origin;
       const access=node('p',lang==='ko'?'출발·귀가 경로 확인':'Check outbound and return routes');
       const center=`${loc.latitude},${loc.longitude}`;
-      const modes=settings.camping?['DRIVE','TRANSIT']:[settings.mode];
+      const modes=[settings.mode];
       for (const mode of modes.filter(mode=>Object.hasOwn(transport,mode))) {
         const sequences=[{from:origin,to:center,returning:false},...(origin?[{from:center,to:origin,returning:true}]:[])];
         for (const {from,to,returning} of sequences) {

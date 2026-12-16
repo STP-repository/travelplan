@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeOsmProvider} from '../osm.mjs';
 
+test('a throttled lookup can reuse recent place identity without stale opening hours',async()=>{
+ let now=0;
+ let blocked=false;
+ const maps=makeOsmProvider(async()=>blocked?new Response(null,{status:429}):Response.json({elements:[
+   {type:'node',id:1,lat:48.85,lon:2.35,tags:{name:'Museum',tourism:'museum',opening_hours:'24/7'}},
+ ]}),()=>now);
+ const search=()=>maps.planningSearch('museum',{latitude:48.85,longitude:2.35},'en','museum');
+ const [fresh]=await search();
+ assert.ok(fresh.regular.length);
+ now=180000;
+ blocked=true;
+ const [stale]=await search();
+ assert.equal(stale.id,fresh.id);
+ assert.equal(stale.stale,true);
+ assert.equal(stale.regular,undefined);
+ now=660000;
+ await assert.rejects(search(),{code:'mapsBusy'});
+});
+
 test('OSM-linked photos use Commons credits and reject an unverified image URL',async()=>{
  const provider=makeOsmProvider(async url=>{
    if (new URL(url).hostname==='commons.wikimedia.org') return Response.json({query:{pages:[

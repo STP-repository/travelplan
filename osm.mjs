@@ -144,7 +144,7 @@ function condition(query,type){
 
 export function makeOsmProvider(fetcher=fetch,clock=Date.now){
  const licensedPhotos=makeCandidatePhotos(fetcher);
- const cache=new Map(),pending=new Map(),recentPlans=new Map();
+ const cache=new Map(),pending=new Map(),recentPlans=new Map(),routes=new Map();
  let reset=0,calls=0,nextRoute=0,queued=0;
  async function json(url,opts={},timeout=9500){
    try{
@@ -158,9 +158,17 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
    const key=query+'?'+lang+'?'+zone+(planning?'?plan':'');
    const cached=recentPlans.get(key);
    if(planning && cached?.until>clock())return cached.items;
+   const stalePlaces=()=>planning && cached?.staleUntil>clock()?cached.items.map(item=>{
+     const {regular,current,openingHoursText,...place}=item;
+     return {...place,stale:true,checkedAt:cached.checkedAt};
+   }):null;
    if(pending.has(key))return pending.get(key);
    if(clock()>=reset){reset=clock()+60000;calls=0;}
-   if(calls>=20||pending.size>=4)throw fault(429,'mapsBusy');
+   if(calls>=20||pending.size>=4){
+     const fallback=stalePlaces();
+     if(fallback)return fallback;
+     throw fault(429,'mapsBusy');
+   }
    calls++;
    const work=(async()=>{
      const options={method:'POST',body:new URLSearchParams({data:'[out:json][timeout:'+(planning?'4':'7')+'];'+query})};
@@ -190,7 +198,7 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
      const places=result.elements.map(item=>place(item,lang,zone)).filter(Boolean);
      if(planning && places.length){
        if(recentPlans.size>=100)recentPlans.delete(recentPlans.keys().next().value);
-       recentPlans.set(key,{items:places,until:clock()+120000});
+       recentPlans.set(key,{items:places,checkedAt:new Date(clock()).toISOString(),until:clock()+120000,staleUntil:clock()+600000});
      }
      for(const item of places){
        if(cache.size>=256)cache.delete(cache.keys().next().value);
@@ -199,7 +207,9 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
      return places;
    })();
    pending.set(key,work);
-   try{return await work;}finally{pending.delete(key);}
+   try{return await work;}
+   catch(error){const fallback=stalePlaces();if(fallback)return fallback;throw error;}
+   finally{pending.delete(key);}
  }
  async function resolve(ids,lang){
    const found=new Map(),byZone=new Map();
@@ -329,20 +339,26 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now){
      const profile=profiles[mode];
      if(!profile)return null;
      if(![a,b].every(place=>coordinate(place?.latitude,90)&&coordinate(place?.longitude,180)))return null;
+     const coords=[a,b].map(item=>item.longitude+','+item.latitude).join(';');
+     const key=profile+':'+coords;
+     const cached=routes.get(key);
+     if(cached?.expires>clock())return cached.route;
      if(queued>=4)throw fault(429,'mapsBusy');
      const at=Math.max(clock(),nextRoute);
      nextRoute=at+1050;
      queued++;
      try{
        if(at>clock())await new Promise(resolve=>setTimeout(resolve,at-clock()));
-       const coords=[a,b].map(item=>item.longitude+','+item.latitude).join(';');
        const result=await json('https://routing.openstreetmap.de/routed-'+profile+'/route/v1/'+profile+'/'+coords+'?overview=simplified&geometries=geojson&steps=false');
        if(['NoRoute','NoSegment'].includes(result.code))return null;
        const info=result.routes?.[0];
        if(result.code!=='Ok'||!Number.isFinite(info?.distance)||info.distance<0||
            !Number.isFinite(info?.duration)||info.duration<0)throw fault(502,'mapsError');
        const geometry=info.geometry?.type==='LineString'&&Array.isArray(info.geometry.coordinates)&&info.geometry.coordinates.length>=2?info.geometry:null;
-       return {distanceMeters:Math.round(info.distance),seconds:info.duration,travelMode:mode,sourceKind:'osm',warnings:[],...(geometry?{geometry}:{})};
+       const route={distanceMeters:Math.round(info.distance),seconds:info.duration,travelMode:mode,sourceKind:'osm',warnings:[],...(geometry?{geometry}:{})};
+       if(routes.size>=150)routes.delete(routes.keys().next().value);
+       routes.set(key,{route,expires:clock()+300000});
+       return route;
      }finally{queued--;}
  }
 }

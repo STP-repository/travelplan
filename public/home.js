@@ -676,6 +676,11 @@ async function createDirectTrip(start, end, analysis) {
     const plan=readPlanSettings();
     if (!plan) {showFormError(t('recPlanInvalid'));return;}
     const body = {destination:locationData.name,start,end,stops:[],location:locationData};
+    const origin=byId('origin-input').value.trim();
+    if(origin)body.tripDetails={origin};
+    if (!byId('rec-plan-mode').dataset.userChoice && (origin || (locationData.countryCode && locationData.countryCode!=='KR'))) {
+      plan.mode='TRANSIT';
+    }
     if (analysis) {
       body.travelPreferences={styles:getSelectedStyles(),foodTypes:getSelectedFoods(),request:byId('prefs-input').value.trim(),analysis};
       if (analysis.departure) body.tripDetails={origin:analysis.departure};
@@ -817,13 +822,14 @@ async function fetchSuggestions(start, end,more=false) {
       }
       catch {}
     }
-    byId('rec-plan-settings').hidden=!candidates.length && !data.campingNotes?.some(item=>item.backpacking.unverifiedSites?.some(site=>site.vehicleVerified));
+    byId('rec-plan-settings').hidden=!candidates.length && !data.campingNotes?.some(item=>item.backpacking.unverifiedSites?.some(site=>!isAutocampMode() || site.vehicleVerified));
     byId('rec-plan-settings').open=!byId('rec-plan-settings').hidden;
     if (backpacking?.transport==='driving') byId('rec-plan-mode').value='DRIVE';
     if (backpacking?.transport==='transit') byId('rec-plan-mode').value='TRANSIT';
+    if (!backpacking && getScope()==='overseas' && !byId('rec-plan-mode').dataset.userChoice) byId('rec-plan-mode').value='TRANSIT';
     if (analysis?.localTransport && backpacking?.kind!=='autocamp') byId('rec-plan-mode').value=analysis.localTransport;
     if (data.aiUnavailable) {
-      byId('rec-status').textContent=lang==='ko'?'AI 추천을 가져오지 못했습니다. 아래 공식 야영장 정보에서 직접 확인할 수 있습니다.':'AI recommendations are unavailable. Check the official campsite listings below.';
+      byId('rec-status').textContent=lang==='ko'?'AI 추천을 가져오지 못해 공식 자료에서 확인한 후보를 표시합니다.':'AI recommendations are unavailable. Showing candidates from official sources.';
       retry.hidden=false;
     } else if (data.incomplete) byId('rec-status').textContent = t('recPartial');
     else byId('rec-status').textContent = '';
@@ -1020,7 +1026,7 @@ function renderBackpacking(data,location,start,end,noteIndex) {
       ${site.address?`<p>${esc(site.address)}</p>`:''}
       <p>${site.missing?.length?`${lang==='ko'?'확인 필요':'To verify'} · ${esc(site.missing.map(key=>labels[key] ?? key).join(', '))}`:t('unverifiedCamp')}</p>
       ${site.booking?.url?`<a href="${esc(site.booking.url)}" target="_blank" rel="noopener">${t('backpackCheckBooking')}</a>`:''}
-      ${isAutocampMode() && noteIndex!==undefined && site.vehicleVerified && Number.isSafeInteger(location.id)?`<p><button type="button" data-camp-note="${noteIndex}" data-camp-site="${index}">${lang==='ko'?'미확인 조건을 남기고 일정 만들기':'Plan with unverified conditions noted'}</button></p>`:''}
+      ${noteIndex!==undefined && (!isAutocampMode() || site.vehicleVerified) && Number.isSafeInteger(location.id)?`<p><button type="button" data-camp-note="${noteIndex}" data-camp-site="${index}">${lang==='ko'?'미확인 조건을 남기고 일정 만들기':'Plan with unverified conditions noted'}</button></p>`:''}
       <p>${routes(site)}</p></li>`).join('')}</ul>`:`<p>${t(data.status==='unavailable'?'backpackUnavailable':'backpackUnconfirmed')}</p><p>${routes(location)}</p>`;
   }
   return `<section><h3>${t('backpackSites')}</h3>${data.sites.map(site=>`
@@ -1353,6 +1359,7 @@ function applyLang() {
   byId('btn-favorites').addEventListener('click',showFavorites);
   byId('bottom-favorites').addEventListener('click',showFavorites);
   byId('favorites-more').addEventListener('click',renderFavoritePage);
+  byId('rec-plan-mode').addEventListener('change',event=>{event.target.dataset.userChoice='true';});
   byId('btn-mytrips').addEventListener('click', showMyTrips);
   byId('logout-btn').addEventListener('click', doLogout);
   byId('lang-btn').addEventListener('click', toggleLang);

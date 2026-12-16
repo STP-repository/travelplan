@@ -78,6 +78,7 @@ export async function refreshAiUsage(lang) {
   const detail=view.querySelector('small');
   const request={};
   view.aiUsageRequest=request;
+  clearTimeout(view.aiUsageResetTimer);
   view.hidden=false;
   gauge.hidden=true;
   label.textContent=ko?'AI 사용량':'AI usage';
@@ -100,6 +101,8 @@ export async function refreshAiUsage(lang) {
       `${number.format(usage.used)} / ${number.format(usage.operatingLimit)} Neurons used or reserved today · ${number.format(usage.remaining)} left · Resets ${reset}`;
     label.textContent='AI';
     gauge.hidden=false;
+    const delay=Date.parse(usage.resetAt)-Date.now();
+    if (delay>0 && delay<=86400000) view.aiUsageResetTimer=setTimeout(()=>void refreshAiUsage(lang),delay+1000);
   } catch {
     if (view.aiUsageRequest!==request) return;
     detail.textContent=ko?'사용량을 조회할 수 없습니다. 닫았다 다시 열면 재시도합니다.':'Usage unavailable. Close and reopen to retry.';

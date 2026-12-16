@@ -356,8 +356,20 @@ export function initMultiDay(ui) {
       else if (entry.occupiedSignature!==undefined) panel.append(translated('p','multiFillReview'));
       if(entry.error) panel.append(translated('p',entry.error));
       else {
-        const reviewNeeded=entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy','draftLodgingPending','draftLodgingMissing'].includes(issue.key));
+        const quality=Object.entries(entry.result.quality ?? {}).filter(([,state])=>state==='fail' || state==='unverified');
+        const reviewNeeded=quality.length || entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy','draftLodgingPending','draftLodgingMissing'].includes(issue.key));
         if (reviewNeeded) panel.append(node('p',getLang()==='ko'?'부분 일정 · 장소 또는 이동 경로 확인 필요':'Partial itinerary · Some places or routes need verification'));
+        if (quality.length) {
+          const ko=getLang()==='ko';
+          const names=ko?['일정 존재','출발·귀가','장소 좌표','시간과 이동','영업시간','제외 조건','유형별 필수 활동','식사·관광 균형','예산']:
+            ['Planned stops','Departure and return','Place coordinates','Timing and transfers','Opening hours','Exclusions','Required activities','Meals and sightseeing','Budget'];
+          const checks=node('details');
+          const list=node('ul');
+          checks.append(node('summary',ko?'일정 확인 항목':'Itinerary checks'),list);
+          for (const [key,state] of quality) list.append(node('li',names[Number(key.slice(2))-1]+' · '+
+            (state==='fail'?(ko?'조건 미충족':'Requirement unmet'):(ko?'미확인':'Unverified'))));
+          panel.append(checks);
+        }
         const activities=entry.result.activities ?? [];
         if (entry.result.access?.length) {
           const access=node('details');
@@ -375,6 +387,7 @@ export function initMultiDay(ui) {
           ui.previewPhoto?.(visit.place,card);
           card.prepend(node('p',(visit.slot ? labelled(slotLabels[visit.slot])+' · ' : '')+visit.time+' – '+visit.endTime),
             translated('p',visit.hours));
+          if(visit.place.stale)card.append(node('p',getLang()==='ko'?'이전 장소 조회 결과 · 영업 정보 미확인':'Earlier lookup result · Opening information unverified'));
           if (visit.protection) card.append(translated('p',visit.protection));
           if (visit.transfer) {
             const number=new Intl.NumberFormat(getLang(),{maximumFractionDigits:1});
@@ -518,7 +531,11 @@ export function initMultiDay(ui) {
       const origin=ui.getOrigin?.();
       const context=ui.getJourneyContext?.() ?? {};
       const journey={start:valid.a,end:valid.b,kind:journeyKind,...(origin?{origin}:{}),
-        ...(context.accommodation?{accommodation:context.accommodation}:{})};
+        ...(context.accommodation?{accommodation:context.accommodation}:{}),
+        ...(context.departureTime?{departureTime:context.departureTime}:{}),
+        ...(context.returnTime?{returnTime:context.returnTime}:{}),
+        ...(context.maxTravelHours?{maxTravelHours:context.maxTravelHours}:{}),
+        ...(context.exclude?{exclude:context.exclude}:{})};
       const historyKey=JSON.stringify([location.latitude,location.longitude,journey.start,journey.end]);
       let recentPlaces=[];
       try {
@@ -561,7 +578,7 @@ export function initMultiDay(ui) {
         }
         const day=parseDayProfile(profile(date),{complete:true});
         if (!day) {previews.set(date,{error:'dayInvalid'});renderPreviews();continue;}
-        message('searching');
+        status.textContent=getLang()==='ko'?`일정 생성 중 (${index+1}/${days.length})`:`Generating itinerary (${index+1}/${days.length})`;
         const used=[...new Set([...filter,...[...previews].filter(([key])=>key!==date)
           .flatMap(([,entry])=>entry.result?.visits.map(visit=>visit.place.id) ?? [])])];
         try {
@@ -596,6 +613,7 @@ export function initMultiDay(ui) {
       message(signalController.signal.aborted?'multiCancelled':confirmed?'multiReview':'multiNoVerified');
       if(!signalController.signal.aborted) performance.measure('travel-itinerary-finished',{start:requestStarted,end:performance.now()});
     } finally {
+      if (status.textContent.startsWith('일정 생성 중') || status.textContent.startsWith('Generating itinerary')) status.replaceChildren();
       running=null;
       generate.disabled=false;cancel.hidden=true;
       ui.onGenerationDone?.();
@@ -626,6 +644,7 @@ export function initMultiDay(ui) {
     if(added)onDirty();
     renderPreviews();
     message(skipped?'draftChanged':added?'draftAdded':null);
+    if (added) ui.saveAppliedDraft?.();
   });
   return {
     render(){renderDates();renderPreviews();},

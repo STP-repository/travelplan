@@ -1,7 +1,16 @@
 import { fault } from './faults.mjs';
 
-// Open-Meteo indexes this Korean short name only under its administrative name.
-const searchAliases = new Map([['서울','서울특별시']]);
+const domesticNames=[
+  ['서울특별시','서울','Seoul'],['부산광역시','부산','Busan','Pusan'],['대구광역시','대구','Daegu'],
+  ['인천광역시','인천','Incheon'],['광주광역시','광주','Gwangju'],['대전광역시','대전','Daejeon'],
+  ['울산광역시','울산','Ulsan'],['세종특별자치시','세종','Sejong'],
+  ['제주특별자치도','제주도','Jeju Island'],['제주시','제주','Jeju'],
+  ['강릉시','강릉','Gangneung'],['평창군','평창','Pyeongchang'],['순천시','순천','Suncheon'],
+  ['전주시','전주','Jeonju'],['경주시','경주','Gyeongju'],['속초시','속초','Sokcho'],
+];
+const searchAliases=new Map(domesticNames.flatMap(([official,...aliases])=>
+  [official,...aliases].map(name=>[name.toLowerCase(),official])));
+export const domesticPlaceAlias=name=>searchAliases.get(name.trim().toLowerCase());
 const adminSuffix=/(?:특별자치도|특별자치시|특별시|광역시|시|군|구|읍|면|동|도)$/u;
 const shortArea=value=>value.normalize('NFKC').trim().toLowerCase().replace(adminSuffix,'');
 const fields = [
@@ -21,7 +30,7 @@ function locationEntry(item) {
     latitude,longitude,timezone,...(typeof country_code==='string'?{countryCode:country_code}:{})};
 }
 
-const adminAddressTypes=new Set(['city','town','county','municipality','district','borough','suburb','village']);
+const adminAddressTypes=new Set(['city','town','county','municipality','district','borough','suburb','village','province','state','region']);
 const koreanSuffixes=['시','군','구'];
 
 async function nominatimSearch(name, language, fetcher) {
@@ -102,14 +111,18 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
       const basePlace = place.trim();
       const koreanParts=basePlace.split(/\s+/);
       const qualified=koreanParts.length===2 && koreanParts.every(part=>/^[가-힣]+$/u.test(part));
-      const requested=shortArea(qualified?koreanParts[1]:basePlace);
+      const localQualifier=!qualifiers.length || qualifiers.every(value=>/^(?:KR|대한민국|South Korea)$/iu.test(value));
+      const alias=!qualified && localQualifier && (!countryCode || countryCode==='KR') ? searchAliases.get(basePlace.toLowerCase()) : null;
+      const requested=shortArea(alias || (qualified?koreanParts[1]:basePlace));
       const area=qualified?shortArea(koreanParts[0]):'';
-      const normalized = [searchAliases.get(basePlace) ?? basePlace,...qualifiers].join(', ');
-      const lookup=search=>request('geocoding-api','search',{name:search,language,count:'8',...(countryCode?{countryCode}:{})});
+      const normalized = [alias || basePlace,...qualifiers].join(', ');
+      const searchCountry=countryCode || (alias?'KR':null);
+      const lookup=search=>request('geocoding-api','search',{name:search,language,count:'8',...(searchCountry?{countryCode:searchCountry}:{})});
       const body = await lookup(normalized);
       if (!body || body.error || (body.results !== undefined && !Array.isArray(body.results))) throw fault(502,'weatherError');
       const rows=(body.results ?? []).filter(row=>row && typeof row==='object');
-      const exact=row=>typeof row.name==='string' && shortArea(row.name)===requested;
+      const exact=row=>typeof row.name==='string' && (shortArea(row.name)===requested ||
+        (alias && domesticPlaceAlias(row.name)===alias));
       const regionMatches=row=>!area || [row.admin1,row.admin2,row.admin3].some(value=>typeof value==='string' &&
         shortArea(value).replace(/특별자치$/u,'')===area.replace(/특별자치$/u,''));
       const shortQuery=qualified?koreanParts[1]:requested;
@@ -117,18 +130,25 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
         const additional=await lookup(shortQuery).catch(()=>null);
         if (Array.isArray(additional?.results)) rows.push(...additional.results.filter(row=>row && typeof row==='object'));
       }
+      if (alias==='광주광역시') {
+        const alternatives=await lookup('광주시').catch(()=>null);
+        if (Array.isArray(alternatives?.results)) rows.push(...alternatives.results.filter(row=>row?.country_code==='KR'));
+      }
       const unique=new Map();
       for (const row of rows) if (locationEntry(row) && !unique.has(row.id)) unique.set(row.id,row);
-      const score=row=>(exact(row)?100:0)+(regionMatches(row)?40:0)+
+      const score=row=>(alias===row.name?150:0)+(exact(row)?100:0)+(regionMatches(row)?40:0)+
         (/^(?:PPLC|PPLA|ADM1|ADM2)/u.test(row.feature_code ?? '')?20:0)+Math.log10(1+Math.max(0,Number(row.population)||0));
-      const results=[...unique.values()].filter(row=>!area || regionMatches(row))
+      const results=[...unique.values()].filter(row=>(!area || regionMatches(row)) &&
+        (!searchCountry || !row.country_code || row.country_code===searchCountry))
         .sort((a,b)=>score(b)-score(a)).map(locationEntry).filter(Boolean).slice(0,8);
-      if (results.length) return results;
+      if (results.length && (!alias || rows.some(row=>exact(row) && (!row.country_code || row.country_code==='KR') &&
+          (row.name===alias || !row.feature_code || /^(?:ADM[1-3]|PPLC|PPLA[1-3]?)$/u.test(row.feature_code))))) return results;
       // GeoNames has sparse Korean city coverage — fall back to Nominatim (OSM)
-      if (/[가-힣]/.test(basePlace) && qualifiers.length === 0) {
-        return nominatimSearch(name.trim(), language, fetcher);
+      if ((alias || /[가-힣]/.test(basePlace)) && qualifiers.length === 0 && (!countryCode || countryCode==='KR')) {
+        const fallback=await nominatimSearch(alias || name.trim(), language, fetcher);
+        if (fallback.length) return fallback;
       }
-      return [];
+      return alias?[]:results;
     },
     async locationById(id,language) {
       const result=locationEntry(await request('geocoding-api','get',{id,language}));

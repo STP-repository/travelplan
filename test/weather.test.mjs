@@ -67,3 +67,13 @@ test('qualified Korean city search enforces the chosen province', async () => {
   assert.deepEqual((await provider.search('강원도 삼척','ko','KR')).map(row=>row.id),[10]);
   assert.deepEqual(calls,['강원도 삼척','삼척']);
 });
+
+test('Busan aliases query the metropolitan city in South Korea', async()=>{
+ const busan={id:2,name:'부산광역시',admin1:'부산광역시',country_code:'KR',latitude:35.18,longitude:129.08,timezone:'Asia/Seoul'};
+ const provider=makeWeatherProvider({OPEN_METEO_EVALUATION:'1'},async url=>{
+   assert.equal(url.searchParams.get('name'),'부산광역시');
+   assert.equal(url.searchParams.get('countryCode'),'KR');
+   return response({results:[{...busan,id:1,name:'부산',country_code:'KP'},busan]});
+ });
+ for (const name of ['부산','Busan']) assert.deepEqual((await provider.search(name,'ko')).map(row=>row.id),[2]);
+});

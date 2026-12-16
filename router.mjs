@@ -69,6 +69,7 @@ function itinerary(body) {
         (stop.endTime != null && stop.endTime!=='' && (!planTime(stop.endTime) || stop.endTime <= stop.time)) ||
         (stop.mode != null && !travelModes.includes(stop.mode)) ||
         (stop.activityKind != null && !tripActivityKinds.includes(stop.activityKind)) ||
+        (stop.sourceKind != null && !['osm','official'].includes(stop.sourceKind)) ||
         (stop.protection != null && !['open','fixed','reserved','visited'].includes(stop.protection)) ||
         typeof stop.notes !== 'string' || stop.notes.length > 2000) throw fault(400, 'invalid');
     const cost=parseCost(stop.cost);
@@ -76,7 +77,7 @@ function itinerary(body) {
     const lat=stop.latitude!==undefined&&stop.latitude!==''?Number(stop.latitude):NaN;
     const lon=stop.longitude!==undefined&&stop.longitude!==''?Number(stop.longitude):NaN;
     const hasCoords=Number.isFinite(lat)&&Number.isFinite(lon)&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
-    return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.activityKind?{activityKind:stop.activityKind}:{}), ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}), ...(hasCoords?{latitude:lat,longitude:lon}:{}) };
+    return { ...(cost ? {cost} : {}), date: stop.date, time: stop.time, name: stop.name.trim(), notes: stop.notes, ...(stop.activityKind?{activityKind:stop.activityKind}:{}), ...(stop.sourceKind?{sourceKind:stop.sourceKind}:{}), ...(stop.placeId ? {placeId:stop.placeId} : {}), ...(stop.endTime ? {endTime:stop.endTime} : {}), ...(stop.mode ? {mode:stop.mode} : {}), ...(stop.protection && stop.protection!=='open' ? {protection:stop.protection} : {}), ...(hasCoords?{latitude:lat,longitude:lon}:{}) };
   });
   clean.sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
   if (clean.some((stop,i) => i && stop.date === clean[i-1].date && stop.time === clean[i-1].time)) {
@@ -374,7 +375,11 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         if (design===null) throw fault(400,'draftInput');
         if (journey!==undefined && (!journey || !date(journey.start) || !date(journey.end) || journey.start>body.date || journey.end<body.date ||
             !['general','autocamp','backpacking'].includes(journey.kind) || (journey.origin!==undefined && !string(journey.origin,100)) ||
-            (journey.accommodation!==undefined && !['hotel','hostel','airbnb','resort','camping','pension','guesthouse'].includes(journey.accommodation)))) throw fault(400,'draftInput');
+            (journey.accommodation!==undefined && !['hotel','hostel','airbnb','resort','camping','pension','guesthouse'].includes(journey.accommodation)) ||
+            (journey.departureTime!==undefined && !planTime(journey.departureTime)) ||
+            (journey.returnTime!==undefined && !planTime(journey.returnTime)) ||
+            (journey.exclude!==undefined && !string(journey.exclude,1200)) ||
+            (journey.maxTravelHours!==undefined && !(Number.isFinite(journey.maxTravelHours) && journey.maxTravelHours>0 && journey.maxTravelHours<=24)))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
         if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
           !(planTime(stop.endTime) || stop.endTime==='24:00') || stop.time>=stop.endTime ||
@@ -387,8 +392,20 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         }
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
+        const edgeTravel=[];
+        const departs=journey?.start===body.date && journey.departureTime;
+        const returns=journey?.end===body.date && journey.returnTime;
+        if(journey?.origin && (departs || returns) && (backpackingProvider ?? maps).routePoints) {
+          const origins=await weather.search(journey.origin,lang,location.timezone==='Asia/Seoul'?'KR':undefined).catch(()=>[]);
+          const origin=origins.length===1?origins[0]:null;
+          if(origin && origin.timezone===location.timezone) {
+            const routePoints=(from,to)=>(backpackingProvider ?? maps).routePoints(from,to,mode).catch(()=>null);
+            if(departs)edgeTravel.push({kind:'departure',time:departs,route:await routePoints(origin,location)});
+            if(returns)edgeTravel.push({kind:'return',time:returns,route:await routePoints(location,origin)});
+          }
+        }
         const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces,dayOrigin},controller.signal,timing);
+          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces,dayOrigin,edgeTravel},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }

@@ -4,6 +4,8 @@ import { checkBackpacking } from './backpacking.mjs';
 import { officialCampingAreas } from './camping-official.mjs';
 import { regionalGallery } from './candidate-photos.mjs';
 import { verifyPurposePlaces } from './recommendation-purpose.mjs';
+import { domesticPlaceAlias } from './weather.mjs';
+import { officialPlanningNames } from './official-travel.mjs';
 
 const schema = {
   type:'object',additionalProperties:false,required:['candidates'],
@@ -157,7 +159,8 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
           rowNorm.startsWith(cityNorm+' ') || cityNorm.startsWith(rowNorm+' ');
       });
       const nearKnownArea=area && verifiedMatches.find(row=>nearCity(row,area[0]));
-      const location=nearKnownArea || verifiedMatches[0];
+      const location=nearKnownArea || verifiedMatches.find(row=>!area ||
+        !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude));
       if (!location) return null;
       const display=input.lang==='ko' && !nativeKorean && weather.locationById ?
         await weather.locationById(location.id,'ko').catch(()=>null) : null;
@@ -168,7 +171,7 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       const region=input.lang==='ko' && area && nearCity(location,area[0]) ? area[1]+' · 대한민국' : localized.region;
       const hangulCount=item.reason.match(/\p{Script=Hangul}/gu)?.length ?? 0;
       const latinCount=item.reason.match(/\p{Script=Latin}/gu)?.length ?? 0;
-      const reason=input.lang==='ko' && (!hangulCount || latinCount>hangulCount)
+      const reason=input.lang==='ko' && (!hangulCount || latinCount>hangulCount || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(item.reason))
         ? ((item.photoKind==='food' && !input.analysis?.excluded?.length && koreanReason[name]) ||
           `${name}은(는) 선택하신 여행 범위에서 위치를 확인한 후보입니다. 세부 추천 이유는 확인하지 못했습니다.`)
         : item.reason;
@@ -261,16 +264,21 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
       }
     }
     if (destination) {
-      const norm=value=>value.normalize('NFKC').trim().toLowerCase().replace(/(?:특별자치시|광역시|특별시|시|군)$/u,'');
+      const norm=value=>value.normalize('NFKC').trim().toLowerCase().replace(/(?:특별자치도|특별자치시|광역시|특별시|시|군|도)$/u,'');
       const qualified=destination.match(/^[가-힣]+(?:도|시)\s+([가-힣]+)$/u);
-      const target=norm(qualified?.[1] ?? destination);
+      const target=norm(qualified?.[1] ?? (input.scope==='overseas'?destination:domesticPlaceAlias(destination) ?? destination));
       const country=input.scope==='korea'?'KR':undefined;
       const matches=await weather.search(destination,input.lang,country).catch(()=>[]);
       signal?.throwIfAborted();
-      const exact=matches.filter(city=>(norm(city.name)===norm(destination) || norm(city.name)===target) &&
+      const exact=matches.filter(city=>(norm(city.name)===norm(destination) || norm(city.name)===target ||
+        (city.countryCode==='KR' && norm(domesticPlaceAlias(city.name) ?? city.name)===target)) &&
         (input.scope==='global' || (input.scope==='korea')===(city.countryCode==='KR')));
-      const location=exact.length===1?exact[0]:null;
+      const location=exact[0];
       if (!location) throw fault(422,'fixedDestinationUnavailable');
+      if (exact.length>1 && !input.backpacking) {
+        return {fixedDestination:true,incomplete:false,candidates:exact.slice(0,5).map(location=>({location,
+          reason:input.lang==='ko'?'지역을 확인하고 목적지를 선택하세요.':'Review the region and select your destination.'}))};
+      }
       const camping=input.backpacking ? await checkBackpacking(backpackingProvider,location,input.lang,input.backpacking,officialCamping) : null;
       if (camping && camping.status!=='found') return {fixedDestination:true,candidates:[],incomplete:false,campingNotes:[{location,backpacking:camping}]};
       const reason=input.lang==='ko'?'요청에 지정한 목적지입니다.':'This is the destination specified in your request.';
@@ -279,6 +287,23 @@ export function suggestionsWith(weather,request,backpackingProvider,officialCamp
     let initial;
     try {initial=await suggestOnce(input,signal,timing,false);}
     catch(error) {
+      if (!input.backpacking && !input.preferences?.trim() &&
+          ['automatic','sightseeing','rest',undefined].includes(input.purpose?.primary) &&
+          ['aiTimeout','aiBusy','aiQuota','aiError'].includes(error.code)) {
+        const cities=input.scope==='overseas'?[['Tokyo','JP']]:[['Busan','KR'],['Jeju','KR'],['Seoul','KR']];
+        const candidates=[];
+        for(const [city,country] of cities) {
+          signal?.throwIfAborted();
+          const rows=await weather.search(city,input.lang,country).catch(()=>[]);
+          const location=rows.find(row=>row.countryCode===country && !input.excludeLocationIds?.includes(row.id) &&
+            !input.exclude?.includes(row.name) && officialPlanningNames(row,input.lang).length);
+          if (!location) continue;
+          const names=officialPlanningNames(location,input.lang).slice(0,2).join(', ');
+          candidates.push({location,reason:input.lang==='ko'?`공식 관광 자료에서 확인한 장소 · ${names}`:
+            `Places listed by the official tourism board · ${names}`});
+        }
+        if(candidates.length)return {candidates,incomplete:true,aiUnavailable:true};
+      }
       if (!input.backpacking || !officialCamping || input.scope==='overseas' ||
           !['aiTimeout','aiBusy','aiQuota','aiError','aiGeoError'].includes(error.code)) throw error;
       signal?.throwIfAborted();
