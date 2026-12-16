@@ -1,4 +1,5 @@
 import { fault } from './faults.mjs';
+import { placeFitsActivity } from './korean-places.mjs';
 import { officialPlanningMatches } from './official-travel.mjs';
 import { parseRecommendationFoods } from './public/day-preferences.js';
 
@@ -94,7 +95,7 @@ export async function verifyPurposePlaces(provider,location,lang,purpose) {
         const nearby=Number.isFinite(row.latitude) && Number.isFinite(row.longitude) &&
           Math.hypot(row.latitude-location.latitude,(row.longitude-location.longitude)*Math.cos(location.latitude*Math.PI/180))<0.17;
         const foodVenue=types.some(item=>['restaurant','cafe','bakery','bbq'].includes(item) || item.endsWith('_restaurant'));
-        if (!valid || !nearby || !row.id || !row.name || (group==='sightseeing' && foodVenue) ||
+        if (!valid || !nearby || !row.id || !row.name || !placeFitsActivity(row,type,group==='food') || (group==='sightseeing' && foodVenue) ||
             (group==='food' && matchesExcludedCuisine(row,purpose.excludedFoodTypes))) continue;
         if (found.has(row.id)) continue;
         found.set(row.id,{id:row.id,name:row.name,type,source:row.source});

@@ -1,4 +1,7 @@
 import { makeOsmProvider } from './osm.mjs';
+import { makeKoreanPlaces } from './korean-places.mjs';
+import { makePlaceCatalog } from './place-catalog.mjs';
+import { makeAdminPlaces } from './admin-places.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -14,9 +17,12 @@ import { createWeatherMonitor } from './weather-monitor.mjs';
 import { makeRateProvider } from './budget.mjs';
 
 const allowsPaid=()=>process.env.ALLOW_BILLABLE_APIS==='1';
+const readCatalog=file=>readFile(new URL('./public/'+file,import.meta.url),'utf8');
+const catalog=makePlaceCatalog(readCatalog);
+const admin=makeAdminPlaces(readCatalog,catalog);
 export function buildServer(path, weather = makeWeatherProvider(allowsPaid() ? process.env : {
     OPEN_METEO_EVALUATION:process.env.OPEN_METEO_EVALUATION,
-  }), maps = allowsPaid() ? makeMapsProvider() : makeOsmProvider(),
+  },fetch,catalog,admin), maps = allowsPaid() ? makeMapsProvider() : makeKoreanPlaces(makeOsmProvider(),process.env,fetch,Date.now,catalog,admin),
   ai = allowsPaid() ? makeTripAI() : makeCloudflareAI(), rate = makeRateProvider(), privateAccess = makePrivateAccess()) {
   const github=process.env.TRIP_STORAGE==='github';
   const store=github ? openGitHubStore(process.env) : openStore(path);
@@ -25,7 +31,7 @@ export function buildServer(path, weather = makeWeatherProvider(allowsPaid() ? p
   const timer=setInterval(kick,github?300000:60000);
   timer.unref();
   const readAsset=file=>readFile(new URL('./public/'+file,import.meta.url));
-  const server=createServer(buildRouter({store,weather,maps,ai,rate,privateAccess,readAsset,kick,
+  const server=createServer(buildRouter({store,weather,maps,ai,rate,privateAccess,readAsset,admin,kick,
     baseUrl:process.env.PUBLIC_BASE_URL,embedKey:allowsPaid()?process.env.GOOGLE_MAPS_EMBED_KEY:undefined}));
   server.on('listening',kick);
   server.on('close',()=>{clearInterval(timer);monitor.stop();store.close();});

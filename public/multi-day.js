@@ -375,7 +375,7 @@ export function initMultiDay(ui) {
       if(entry.error) panel.append(translated('p',entry.error));
       else {
         const quality=Object.entries(entry.result.quality ?? {}).filter(([,state])=>state==='fail' || state==='unverified');
-        const reviewNeeded=quality.length || entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy','draftLodgingPending','draftLodgingMissing'].includes(issue.key));
+        const reviewNeeded=quality.length || entry.result.unresolved?.length || entry.result.warnings.some(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot','draftNoTransfer','draftExistingTransferUnknown','mapsBusy','draftLodgingPending','draftLodgingMissing'].includes(issue.key));
         if (reviewNeeded) panel.append(node('p',getLang()==='ko'?'부분 일정 · 장소 또는 이동 경로 확인 필요':'Partial itinerary · Some places or routes need verification'));
         if (quality.length) {
           const ko=getLang()==='ko';
@@ -483,6 +483,15 @@ export function initMultiDay(ui) {
           panel.append(lodging);
         }
         const warnings=entry.result.warnings;
+        if(entry.result.lodgingState && entry.result.lodgingState.status!=='selected') {
+          const labels=getLang()==='ko'?{lodging_checkin:'숙소 체크인',lodging_checkout:'숙소 체크아웃',lodging_return:'숙소 복귀'}:
+            {lodging_checkin:'Check-in',lodging_checkout:'Checkout',lodging_return:'Return to lodging'};
+          panel.append(node('p',labels[entry.result.lodgingState.kind]+' · '+(getLang()==='ko'?'미확정':'Unconfirmed')));
+        }
+        for(const slot of entry.result.unresolved ?? []) {
+          const label=slot.slot?labelled(slotLabels[slot.slot]):getLang()==='ko'?'이동':'Travel';
+          panel.append(node('p',[slot.time,slot.endTime,label,getLang()==='ko'?'미확정':'Unconfirmed'].filter(Boolean).join(' · ')));
+        }
         const missing=warnings.filter(issue=>['draftPlaceError','draftNoPlace','dayUnmetSlot'].includes(issue.key));
         if (missing.length) {
           const review=node('details');
@@ -573,6 +582,7 @@ export function initMultiDay(ui) {
         ...(context.returnTime?{returnTime:context.returnTime}:{}),
         ...(context.maxTravelHours?{maxTravelHours:context.maxTravelHours}:{}),
         ...(context.travelMode?{travelMode:context.travelMode}:{}),
+        ...(context.mustVisit?{mustVisit:context.mustVisit}:{}),
         ...(context.exclude?{exclude:context.exclude}:{})};
       const historyKey=JSON.stringify([location.latitude,location.longitude,journey.start,journey.end]);
       let recentPlaces=[];
@@ -625,7 +635,11 @@ export function initMultiDay(ui) {
           const styles=ui.getTravelStyles?.() ?? [];
           const dayOrigin=ui.lodgingOrigin?.(date,first);
           const phase=summary?.days?.find(day=>day.date===date) ?? summary?.[date===journey.start?'outbound':date===journey.end?'return':'stay'];
-          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences,globalPreferences:tripPreferences,mode,limit,recentPlaces,
+          const previousPlaces=[...previews].filter(([key,entry])=>key!==date && entry.signature===signature)
+            .flatMap(([,entry])=>(entry.result?.visits ?? []).map(({place})=>({
+              id:place.id,name:place.name.slice(0,200),latitude:place.latitude,longitude:place.longitude,
+            }))).slice(-200);
+          const result=await provider('draft',{},signalController.signal,{location,date,first,last,preferences,globalPreferences:tripPreferences,mode,limit,recentPlaces,previousPlaces,
             profile:day,lang:getLang(),exclude:used,journey,...(dayOrigin?{dayOrigin}:{}),...(summary?{design:summary}:{}),...(foodTypes.length?{foodTypes}:{}),...(styles.length?{styles}:{}),...(occupied?{occupied}:{})},60000);
           if (!signalController.signal.aborted) previews.set(date,{result,signature,day:JSON.stringify(day),replacement,phase,designUnavailable:!fullyScheduled&&!summary,
             occupiedSignature:occupied?JSON.stringify(occupied):undefined});

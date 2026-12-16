@@ -73,7 +73,7 @@ async function nominatimSearch(name, language, fetcher) {
   return [];
 }
 
-export function makeWeatherProvider(env = process.env, fetcher = fetch) {
+export function makeWeatherProvider(env = process.env, fetcher = fetch, catalog, admin) {
   const key = env.OPEN_METEO_API_KEY;
   const enabled = Boolean(key || env.OPEN_METEO_EVALUATION === '1');
   const inflight = new Map();
@@ -107,25 +107,48 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
   }
 
   return {
+    ...(admin?{hasAdmin:true,verifyDescription:admin.matchesDescription}:{}),
     async search(name, language, countryCode) {
       const [place,...qualifiers] = name.split(',').map(part=>part.trim());
       const basePlace = place.trim();
       const koreanParts=basePlace.split(/\s+/);
       const qualified=koreanParts.length===2 && koreanParts.every(part=>/^[가-힣]+$/u.test(part));
       const localQualifier=!qualifiers.length || qualifiers.every(value=>/^(?:KR|대한민국|South Korea)$/iu.test(value));
+      if(admin && (!countryCode || countryCode==='KR') && localQualifier) {
+        const matches=await admin.search(name,language);
+        if(matches.length)return matches;
+      }
       const alias=!qualified && localQualifier && (!countryCode || countryCode==='KR') ? searchAliases.get(basePlace.toLowerCase()) : null;
       const requested=shortArea(alias || (qualified?koreanParts[1]:basePlace));
       const area=qualified?shortArea(koreanParts[0]):'';
-      const normalized = [alias || basePlace,...qualifiers].join(', ');
-      const searchCountry=countryCode || (alias?'KR':null);
+      const overseasQualifier=Boolean(admin && !localQualifier);
+      const namedCode=overseasQualifier && /^[A-Z]{2}$/.test(qualifiers.at(-1) ?? '')?qualifiers.at(-1):null;
+      if(countryCode && namedCode && countryCode!==namedCode)return [];
+      const requestedAreas=overseasQualifier?(namedCode?qualifiers.slice(0,-1):qualifiers):[];
+      const normalized = overseasQualifier?basePlace:[alias || basePlace,...qualifiers].join(', ');
+      const searchCountry=countryCode || namedCode || (alias?'KR':null);
+      if(catalog && !qualified && localQualifier && (!countryCode || countryCode==='KR') &&
+          (countryCode==='KR' || alias || /[가-힣]/u.test(basePlace))) {
+        const local=await catalog.locality(alias || basePlace,language).catch(()=>[]);
+        if(local.length===1)return local;
+      }
       const lookup=search=>request('geocoding-api','search',{name:search,language,count:'8',...(searchCountry?{countryCode:searchCountry}:{})});
       const body = await lookup(normalized);
       if (!body || body.error || (body.results !== undefined && !Array.isArray(body.results))) throw fault(502,'weatherError');
-      const rows=(body.results ?? []).filter(row=>row && typeof row==='object');
+      const rows=(body.results ?? []).filter(row=>row && typeof row==='object' &&
+        !(admin && row.country_code==='KP' && (countryCode==='KR' || (!countryCode && !qualifiers.length))));
       const exact=row=>typeof row.name==='string' && (shortArea(row.name)===requested ||
         (alias && domesticPlaceAlias(row.name)===alias));
       const regionMatches=row=>!area || [row.admin1,row.admin2,row.admin3].some(value=>typeof value==='string' &&
         shortArea(value).replace(/특별자치$/u,'')===area.replace(/특별자치$/u,''));
+      const jurisdictionMatches=row=>{
+        if(!requestedAreas.length)return true;
+        const names=[row.country,row.admin1,row.admin2,row.admin3];
+        if(/^[A-Z]{2}$/.test(row.country_code ?? '')){
+          names.push(new Intl.DisplayNames([language],{type:'region'}).of(row.country_code));
+        }
+        return requestedAreas.every(part=>names.some(value=>typeof value==='string' && shortArea(value)===shortArea(part)));
+      };
       const shortQuery=qualified?koreanParts[1]:requested;
       if (qualifiers.length===0 && /[가-힣]/u.test(basePlace) && shortQuery!==normalized && !rows.some(row=>exact(row)&&regionMatches(row))) {
         const additional=await lookup(shortQuery).catch(()=>null);
@@ -139,8 +162,9 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
       for (const row of rows) if (locationEntry(row) && !unique.has(row.id)) unique.set(row.id,row);
       const score=row=>(alias===row.name?150:0)+(exact(row)?100:0)+(regionMatches(row)?40:0)+
         (/^(?:PPLC|PPLA|ADM1|ADM2)/u.test(row.feature_code ?? '')?20:0)+Math.log10(1+Math.max(0,Number(row.population)||0));
-      const results=[...unique.values()].filter(row=>(!area || regionMatches(row)) &&
-        (!searchCountry || !row.country_code || row.country_code===searchCountry))
+      const results=[...unique.values()].filter(row=>regionMatches(row) && jurisdictionMatches(row) &&
+        (!searchCountry || row.country_code===searchCountry || (!admin && !row.country_code)) &&
+        !(admin && row.country_code==='KP' && (countryCode==='KR' || (!countryCode && !qualifiers.length))))
         .sort((a,b)=>score(b)-score(a)).map(locationEntry).filter(Boolean).slice(0,8);
       if (results.length && (!alias || rows.some(row=>exact(row) && (!row.country_code || row.country_code==='KR') &&
           (row.name===alias || !row.feature_code || /^(?:ADM[1-3]|PPLC|PPLA[1-3]?)$/u.test(row.feature_code))))) return results;
@@ -152,6 +176,8 @@ export function makeWeatherProvider(env = process.env, fetcher = fetch) {
       return alias?[]:results;
     },
     async locationById(id,language) {
+      const local=await admin?.locationById(id,language);
+      if(local)return local;
       const result=locationEntry(await request('geocoding-api','get',{id,language}));
       return result?.id===id?result:null;
     },

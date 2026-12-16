@@ -269,9 +269,9 @@ Object.assign(messages.en,{
   tripDeleted:'Itinerary deleted.',tripDuplicated:'Itinerary duplicated.',
 });
 Object.assign(messages.ko,{osmLocation:'무료 장소 검색을 쓰려면 위 여행지 검색 결과를 먼저 선택하세요.',
-  freePlaceSearch:'방문 장소 검색',osmSource:'OpenStreetMap에서 장소 열기',osmHours:'지도에 등록된 영업시간'});
+  kakaoPlaceSource:'카카오맵에서 장소 열기',freePlaceSearch:'방문 장소 검색',osmSource:'OpenStreetMap에서 장소 열기',osmHours:'지도에 등록된 영업시간'});
 Object.assign(messages.en,{osmLocation:'Select a destination from the lookup above before using free place search.',
-  freePlaceSearch:'Search for a stop',osmSource:'Open this place in OpenStreetMap',osmHours:'Published map opening hours'});
+  kakaoPlaceSource:'Open this place in Kakao Map',freePlaceSearch:'Search for a stop',osmSource:'Open this place in OpenStreetMap',osmHours:'Published map opening hours'});
 Object.assign(messages.ko,{
   loadVideo:'여행지 영상 보기',videoTitle:'여행지 영상',
   youtubeSetup:'서버에 YouTube API 키를 설정해야 합니다.',youtubeBusy:'YouTube 요청이 많습니다. 잠시 후 다시 시도하세요.',
@@ -603,7 +603,7 @@ function mapsCredit(source) {
     link.className='maps-credit';
     return link;
   }
-  const label = node('small',source==='official'?'Visit Busan':'Google Maps');
+  const label = node('small',({official:'Visit Busan',tourapi:'한국관광공사 TourAPI',kakao:'Kakao Local'})[source] ?? 'Google Maps');
   label.className = 'maps-credit';
   return label;
 }
@@ -683,9 +683,9 @@ function stopSearch(row, stop) {
     if (id) row.dataset.placeId = id;
     else delete row.dataset.placeId;
     delete row.dataset.sourceKind;
-    if (id && ['osm','official'].includes(place?.sourceKind)) row.dataset.sourceKind=place.sourceKind;
+    if (id && ['osm','official','tourapi','kakao'].includes(place?.sourceKind)) row.dataset.sourceKind=place.sourceKind;
     delete row.dataset.latitude; delete row.dataset.longitude;
-    if (id && /^(osm_|official_)/.test(id) && Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
+    if (id && /^(osm_|official_|tour_|kakao_)/.test(id) && Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude)) {
       row.dataset.latitude=String(place.latitude); row.dataset.longitude=String(place.longitude);
     }
     name.required = !id;
@@ -718,7 +718,9 @@ function stopSearch(row, stop) {
     const request = controller = new AbortController();
     setMessage('searching');
     try {
-      const center = selectedLocation ? {latitude:selectedLocation.latitude,longitude:selectedLocation.longitude} : undefined;
+      const center = selectedLocation ? {latitude:selectedLocation.latitude,longitude:selectedLocation.longitude,
+        id:selectedLocation.id,name:selectedLocation.name,adminCode:selectedLocation.adminCode,
+        countryCode:selectedLocation.countryCode,region:selectedLocation.region} : undefined;
       const places = await provider('maps/search',{},request.signal,{query:query.value.trim(),destination,lang,center},22000);
       if (request.signal.aborted || !row.isConnected) return;
       for (const place of places) {
@@ -748,7 +750,10 @@ function fullPlace(data) {
   const card=placeCard(data);
   if(data.phone)card.append(node('p',t('phone')+' · '+data.phone));
   if(data.website)card.append(exteriorLink(data.website,'officialSite'));
-  if(data.source && data.sourceKind!=='official')card.append(exteriorLink(data.source,data.sourceKind==='osm'?'osmSource':'placeSource'));
+  if(data.source && data.sourceKind!=='official') {
+    const labels={osm:'osmSource',tourapi:'officialSite',kakao:'kakaoPlaceSource'};
+    card.append(exteriorLink(data.source,labels[data.sourceKind] ?? 'placeSource'));
+  }
   if(data.openingHoursText)card.append(node('p',t('osmHours')+' · '+data.openingHoursText));
   if(data.priceLevel && messages[lang][data.priceLevel])card.append(node('p',t('placePrice')+' · '+t(data.priceLevel)));
   if(data.reservable)card.append(translated('p','placeReserve'));
@@ -861,7 +866,7 @@ function onlinePlace(stop) {
 const transport = {DRIVE:['drive','driving'],WALK:['walk','walking'],BICYCLE:['cycle','bicycling'],TRANSIT:['transit','transit']};
 function mapDirections(stop,destination,origin,mode) {
   const link = translated('a','directions');
-  const internalPlace=id=>id?.startsWith('osm_') || id?.startsWith('official_');
+  const internalPlace=id=>/^(osm_|official_|tour_|kakao_)/.test(id ?? '');
   const fromInternal=internalPlace(origin?.placeId);
   const toInternal=internalPlace(stop.placeId);
   if(toInternal && (!origin || fromInternal)){
@@ -1294,15 +1299,17 @@ function addItineraryPhoto(place,card) {
   const key=JSON.stringify([place.id,place.name,lang,coords.latitude,coords.longitude]);
   if (!itineraryPhotos.has(key)) {
     const title=place.name.replace(/ 야외 산책로$| outdoor trails$/i,'');
-    const work=provider('destination-photos',{},new AbortController().signal,{
-      topics:[title],lang,kind:'attraction',exactPlace:true,latitude:coords.latitude,longitude:coords.longitude,
-      ...(official?{officialId:place.id}:{}),
-    },18000).catch(()=>[]).then(async items=>{
-      if (items[0]) return items[0];
+    const providerPhoto=async()=>{
       if (!place.id || official) return null;
       const photos=await provider('maps/photos',{id:place.id,lang},new AbortController().signal).catch(()=>[]);
       return photos[0] ? {title:place.name,...photos[0]} : null;
-    });
+    };
+    const exactPhoto=()=>provider('destination-photos',{},new AbortController().signal,{
+      topics:[title],lang,kind:'attraction',exactPlace:true,latitude:coords.latitude,longitude:coords.longitude,
+      ...(official?{officialId:place.id}:{}),
+    },18000).then(items=>items[0] ?? null).catch(()=>null);
+    const work=place.id?.startsWith('tour_')?providerPhoto().then(photo=>photo ?? exactPhoto()):
+      exactPhoto().then(photo=>photo ?? providerPhoto());
     if (itineraryPhotos.size>=70) itineraryPhotos.delete(itineraryPhotos.keys().next().value);
     itineraryPhotos.set(key,work);
   }
@@ -1353,7 +1360,7 @@ function mapStops(stops){
   }
   return [...combined.values()].sort((a,b)=>(a.date+' '+a.time).localeCompare(b.date+' '+b.time));
 }
-const openMapPlace=p=>!p?.placeId||/^(osm_|official_)/.test(p.placeId);
+const openMapPlace=p=>!p?.placeId||/^(osm_|official_|tour_|kakao_)/.test(p.placeId);
 function routeCoordinates(route){
   if(route?.sourceKind!=='osm')return null;
   const points=route?.geometry?.type==='LineString'?route.geometry.coordinates:null;
@@ -1876,8 +1883,9 @@ async function runDestinationSearch(explicit) {
     }
     if (results.length) {
       const item = node('li');
-      const attribution = translated('a','geocodingSource');
-      attribution.href = 'https://www.geonames.org/';
+      const indexed=results.some(location=>location.adminCode);
+      const attribution = indexed?node('a','SGIS · vuski/admdongkor'):translated('a','geocodingSource');
+      attribution.href = indexed?'https://github.com/vuski/admdongkor':'https://www.geonames.org/';
       item.append(attribution);
       list.append(item);
       list.hidden = false;
@@ -2139,7 +2147,9 @@ const stopRowsForDate=date=>[...entries.children].filter(row=>row.querySelector(
 function occupiedForDate(date) {
   const stops=stopRowsForDate(date).map(row=>{
     const value=field=>row.querySelector('[data-field="'+field+'"]').value;
-    return {time:value('time'),endTime:value('endTime'),...(row.dataset.placeId?{placeId:row.dataset.placeId}:{}),
+    const lodging=['lodging_checkin','lodging_checkout'].includes(row.dataset.activityKind);
+    return {time:value('time'),endTime:value('endTime'),...(lodging?{name:value('name'),activityKind:row.dataset.activityKind}:{}),
+      ...(row.dataset.placeId?{placeId:row.dataset.placeId}:{}),
       ...(row.dataset.latitude!==undefined && row.dataset.longitude!==undefined
         ? {latitude:Number(row.dataset.latitude),longitude:Number(row.dataset.longitude)} : {})};
   }).sort((a,b)=>a.time.localeCompare(b.time));
@@ -2234,8 +2244,8 @@ const multiDay=initMultiDay({
   },
   acceptActivity:({location:base,...activity})=>addStop({...activity,notes:base ?? ''}),
   accept:(visit,notes='')=>{const p=visit.place;addStop({date:visit.date,time:visit.time,endTime:visit.endTime,placeId:p.id,mode:visit.mode,activityKind:visit.activityKind,
-    protection:visit.protection,name:['osm','official'].includes(p.sourceKind)?p.name ?? '':'',notes,
-    ...(['osm','official'].includes(p.sourceKind)?{sourceKind:p.sourceKind}:{}),
+    protection:visit.protection,name:['osm','official','tourapi','kakao'].includes(p.sourceKind)?p.name ?? '':'',notes,
+    ...(['osm','official','tourapi','kakao'].includes(p.sourceKind)?{sourceKind:p.sourceKind}:{}),
     ...(Number.isFinite(p.latitude)?{latitude:p.latitude,longitude:p.longitude}:{})});},
 });
 if (itineraryView) {

@@ -6,6 +6,9 @@ import { openGitHubStore } from './github-store.mjs';
 import { makePrivateAccess } from './private-access.mjs';
 import { makeWeatherProvider } from './weather.mjs';
 import { makeOsmProvider } from './osm.mjs';
+import { makeKoreanPlaces } from './korean-places.mjs';
+import { makePlaceCatalog } from './place-catalog.mjs';
+import { makeAdminPlaces } from './admin-places.mjs';
 import { makeMapLookupCache } from './map-cache.mjs';
 export { MapLookupCache } from './map-cache.mjs';
 import { makeMapsProvider } from './maps.mjs';
@@ -25,9 +28,15 @@ export function makeWorkerRuntime(env,fetcher=fetch) {
   if(key.length!==32)throw fault(503,'githubSetup');
   const secret=purpose=>createHmac('sha256',key).update(purpose).digest();
   const store=openGitHubStore(env,fetcher);
-  const weather=makeWeatherProvider({OPEN_METEO_EVALUATION:env.OPEN_METEO_EVALUATION},fetcher);
   const allowBillable=env.ALLOW_BILLABLE_APIS==='1';
-  const openMaps=makeOsmProvider(fetcher,Date.now,makeMapLookupCache(env.MAP_LOOKUP_CACHE));
+  const readCatalog=async file=>{
+    const response=await env.ASSETS.fetch(new Request('https://catalog.invalid/'+file));
+    return response.ok?response.json():null;
+  };
+  const catalog=makePlaceCatalog(readCatalog);
+  const admin=makeAdminPlaces(readCatalog,catalog);
+  const weather=makeWeatherProvider({OPEN_METEO_EVALUATION:env.OPEN_METEO_EVALUATION},fetcher,catalog,admin);
+  const openMaps=makeKoreanPlaces(makeOsmProvider(fetcher,Date.now,makeMapLookupCache(env.MAP_LOOKUP_CACHE)),env,fetcher,Date.now,catalog,admin);
   const maps=allowBillable && env.GOOGLE_MAPS_SERVER_KEY ? makeMapsProvider(env,fetcher) : openMaps;
   const aiUsage=makeAiUsage(env.AI_USAGE);
   const ai=makeCloudflareAI(env,fetcher,aiUsage);
@@ -49,7 +58,7 @@ export function makeWorkerRuntime(env,fetcher=fetch) {
         if(!response.ok)throw fault(response.status,'unavailable');
         return await response.arrayBuffer();
       };
-      const router=buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,readAsset,stableSecret:secret('weather-approval'),
+      const router=buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,readAsset,admin,stableSecret:secret('weather-approval'),
         embedKey:allowBillable ? env.GOOGLE_MAPS_EMBED_KEY : undefined,youtube,backpackingProvider:openMaps,candidatePhotos,
         baseUrl:env.PUBLIC_BASE_URL || origin,kick:()=>ctx.waitUntil(monitor.run().catch(error=>console.error(error.name)))});
       const url=new URL(request.url);

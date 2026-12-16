@@ -3,15 +3,18 @@ const views=['sea_view','mountain_view','forest','valley','lake_view','riverside
 export function parseBackpacking(value) {
   if (!value || typeof value!=='object' || Array.isArray(value)) return null;
   const {focus,transport,toilet}=value;
+  const radiusKm=value.radiusKm;
   if (!['any','camp_site','island','mountain'].includes(focus) ||
-      !['any','transit','driving'].includes(transport) || typeof toilet!=='boolean') return null;
+      !['any','transit','driving'].includes(transport) || typeof toilet!=='boolean' ||
+      (radiusKm!==undefined && (!Number.isFinite(radiusKm) || radiusKm<1 || radiusKm>60))) return null;
+  const range=radiusKm===undefined?{}:{radiusKm};
   if (value.kind==='autocamp') {
     const supported=['private_toilet','private_shower','electricity','bbq','water_tap','car_access','store','wifi'];
     if (focus!=='camp_site' || transport!=='driving' || !Array.isArray(value.requiredFacilities) ||
         value.requiredFacilities.length>supported.length || value.requiredFacilities.some(item=>!supported.includes(item))) return null;
     const requiredViews=value.requiredViews ?? [];
     if (!Array.isArray(requiredViews) || requiredViews.length>views.length || requiredViews.some(view=>!views.includes(view))) return null;
-    return {focus,transport,toilet,kind:'autocamp',requiredFacilities:[...new Set(value.requiredFacilities)],
+    return {focus,transport,toilet,...range,kind:'autocamp',requiredFacilities:[...new Set(value.requiredFacilities)],
       ...(requiredViews.length?{requiredViews:[...new Set(requiredViews)]}:{})};
   }
   if (value.kind!==undefined) return null;
@@ -19,7 +22,7 @@ export function parseBackpacking(value) {
   if ((difficulty!==undefined && !['easy','moderate','hard'].includes(difficulty)) ||
       (ferry!==undefined && !['required','none'].includes(ferry)) ||
       (legalOnly!==undefined && typeof legalOnly!=='boolean')) return null;
-  return {focus,transport,toilet,...(difficulty?{difficulty}:{}),...(ferry?{ferry}:{}),...(legalOnly?{legalOnly}:{})};
+  return {focus,transport,toilet,...range,...(difficulty?{difficulty}:{}),...(ferry?{ferry}:{}),...(legalOnly?{legalOnly}:{})};
 }
 
 function distance(a,b) {
@@ -49,8 +52,8 @@ export async function checkBackpacking(provider,center,lang,options,officialCamp
   if (!provider?.backpackingSearch) return {status:verified.length?'found':unmatched.length?'unconfirmed':'unavailable',sites:verified,
     ...(unmatched.length?{unverifiedSites:unmatched}:{})};
   try {
-    const places=await provider.backpackingSearch(center,lang);
-    const camps=places.filter(p=>p.types?.includes('camp_site'));
+    const places=await provider.backpackingSearch(center,lang,options);
+    const camps=places.filter(p=>p.types?.includes('camp_site') && (!options.radiusKm || distance(center,p)<=options.radiusKm));
     const food=places.filter(p=>p.types?.some(type=>['restaurant','cafe','bakery','food_court','fast_food_restaurant'].includes(type)));
     const nearbyFood=site=>food.map(p=>({name:p.name,source:p.source,km:distance(site,p)}))
       .filter(p=>p.km<=3).sort((a,b)=>a.km-b.km).slice(0,3);

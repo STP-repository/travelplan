@@ -13,6 +13,7 @@ const suggestedLocations=new Map();
 let campingPage=1;
 let destResults = [];
 let destTimer = null;
+let destSearchFailure = '';
 let suggestController = null;
 let pendingSuggestion = null;
 let step=0;
@@ -114,6 +115,9 @@ const L = {
     aiTimeout:'AI 응답 시간이 초과되었습니다. 다시 시도하세요.',
     aiError:'AI 응답을 확인할 수 없습니다. 다시 시도하세요.',
     aiGeoError:'여행지 위치를 확인할 수 없습니다. 직접 입력을 사용하세요.',
+    weatherBusy:'여행지 검색 요청이 많습니다. 잠시 후 다시 시도하세요.',
+    destEmpty:'일치하는 여행지가 없습니다. 지역이나 국가를 함께 입력해 보세요.',
+    campRadius:'목적지 주변 탐색 반경 (km, 선택)',
     networkError:'서버에 연결할 수 없습니다.',
     styles:[
       {id:'food',label:'맛집 위주'},{id:'rest',label:'휴식 위주'},{id:'sightseeing',label:'관광 위주'},
@@ -212,6 +216,9 @@ const L = {
     aiTimeout:'The AI request timed out. Please try again.',
     aiError:'AI response unavailable. Please try again.',
     aiGeoError:'Destination location could not be confirmed. Use direct input.',
+    weatherBusy:'Too many destination searches. Try again shortly.',
+    destEmpty:'No destinations match. Try adding a region or country.',
+    campRadius:'Search radius around the destination (km, optional)',
     networkError:'Could not connect to the server.',
     styles:[
       {id:'food',label:'Food & dining'},{id:'rest',label:'Rest & relaxation'},{id:'sightseeing',label:'Sightseeing'},
@@ -609,9 +616,17 @@ function setupDestSearch() {
 }
 
 async function searchDest(q) {
+  destSearchFailure='';
   try {
     const r = await fetch(`/api/destinations?q=${encodeURIComponent(q)}&lang=${lang}`, {signal: AbortSignal.timeout(6000)});
-    if (!r.ok) return [];
+    if (!r.ok) {
+      const failure=await r.json().catch(()=>null);
+      if (byId('dest-input').value.trim()===q) {
+        destSearchFailure=failure?.error==='weatherBusy'?'weatherBusy':'aiGeoError';
+        showFormError(t(destSearchFailure));
+      }
+      return [];
+    }
     const results=await r.json();
     if (byId('dest-input').value.trim()!==q) return [];
     destResults=results;
@@ -619,6 +634,12 @@ async function searchDest(q) {
     byId('dest-results').innerHTML = destResults.map((d, i) =>
       `<button type="button" class="dest-result-btn" data-idx="${i}">${esc(d.name)}${d.region ? ' <span class="dr-region">· '+esc(d.region)+'</span>' : ''}</button>`
     ).join('');
+    if (results.some(location=>location.adminCode)) {
+      const source=document.createElement('a');
+      source.href='https://github.com/vuski/admdongkor';
+      source.textContent='SGIS · vuski/admdongkor';
+      byId('dest-results').append(source);
+    }
     byId('dest-results').style.display = 'block';
     byId('dest-results').querySelectorAll('.dest-result-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -629,7 +650,10 @@ async function searchDest(q) {
       });
     });
     return destResults;
-  } catch {return [];}
+  } catch {
+    if (byId('dest-input').value.trim()===q)destSearchFailure='aiGeoError';
+    return [];
+  }
 }
 
 // ── Date defaults ──────────────────────────────────────────────────
@@ -684,7 +708,7 @@ async function createDirectTrip(start, end, analysis) {
       if (exact.length===1) locationData=exact[0];
       else if (!analysis && choices.length===1) locationData=choices[0];
       else if (analysis) {await fetchSuggestions(start,end);return;}
-      else {showFormError(t(choices.length?'destChoose':'aiGeoError'));return;}
+      else {showFormError(t(choices.length?'destChoose':(destSearchFailure || 'destEmpty')));return;}
     }
     const plan=readPlanSettings();
     if (!plan) {showFormError(t('recPlanInvalid'));return;}
@@ -758,14 +782,17 @@ async function fetchSuggestions(start, end,more=false) {
   const styles = mode===0 ? [] : getSelectedStyles();
   const foodTypes=mode===0 ? [] : getSelectedFoods();
   const isAutoBackpack = mode===0 && (autoTravelType==='backpacking' || (autoTravelType==='camping' && autoCampType==='backpacking'));
+  const radiusKm=Number(byId(isAutoAutocamp?'autocamp-radius':'backpack-radius')?.value);
+  const range=radiusKm>=1 && radiusKm<=60?{radiusKm}:{};
   const backpacking=(mode===4 || isAutoBackpack) ? {
     focus:byId('backpack-focus').value,
     transport:byId('backpack-transport').value,
     toilet:byId('backpack-toilet').checked,
+    ...range,
     ...(byId('backpack-difficulty')?.value && byId('backpack-difficulty').value!=='any' ? {difficulty:byId('backpack-difficulty').value} : {}),
     ...(byId('backpack-ferry')?.value && byId('backpack-ferry').value!=='any' ? {ferry:byId('backpack-ferry').value} : {}),
     ...(byId('backpack-legal')?.checked ? {legalOnly:true} : {}),
-  } : isAutoAutocamp?{kind:'autocamp',focus:'camp_site',transport:'driving',toilet:false,requiredFacilities,
+  } : isAutoAutocamp?{kind:'autocamp',focus:'camp_site',transport:'driving',toilet:false,requiredFacilities,...range,
     requiredViews:[...byId('camping-view-chips').querySelectorAll('input:checked')].map(input=>input.value)}:
     mode===3 && /(?:백패킹|빽패킹|\bbackpacking\b)/iu.test(prefs) && !/(?:백패킹|빽패킹)\s*(?:제외|말고|없이)|\b(?:no|without)\s+backpacking\b/iu.test(prefs)
       ? {focus:/(?:섬\s*만|\bislands?\s+only\b)/iu.test(prefs)?'island':'any',transport:'any',toilet:false}:null;
@@ -1095,7 +1122,8 @@ async function selectCandidate(idx, start, end, selectedCamp) {
   try {
     const body = {
       destination: site?.name ?? loc.name, start, end, stops: [],
-      location: { id: loc.id, name: loc.name, region: loc.region ?? '', latitude: loc.latitude, longitude: loc.longitude, timezone: loc.timezone },
+      location: { id: loc.id, name: loc.name, region: loc.region ?? '', latitude: loc.latitude, longitude: loc.longitude,
+        timezone: loc.timezone,adminCode:loc.adminCode,countryCode:loc.countryCode },
     };
     const styles=getSelectedStyles();
     const foodTypes=mode===0 ? [] : getSelectedFoods();
@@ -1281,6 +1309,7 @@ function toggleLang() {
 function applyLang() {
   void refreshAiUsage(lang);
   document.documentElement.lang = lang;
+  for(const label of document.querySelectorAll('[data-i18n="campRadius"]'))label.textContent=t('campRadius');
   byId('btn-home').textContent = t('navHome');
   byId('btn-recommend').textContent = t('navRecommend');
   byId('link-planner').textContent = t('navPlanner');

@@ -32,6 +32,18 @@ test('direct destination uses the same date-by-date itinerary generator',async({
   await expect(page.locator('#itinerary-preview')).toContainText('산책 장소');
 });
 
+test('actual offline-capable search lets the traveler select either Namwon',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/');
+  await page.getByRole('button',{name:/목적지 직접 입력/}).click();
+  await page.locator('#dest-input').fill('남원');
+  const list=page.locator('#dest-results');
+  await expect(list.getByRole('button',{name:/남원시.*전북특별자치도/})).toBeVisible();
+  await expect(list.getByRole('button',{name:/남원읍.*제주특별자치도/})).toBeVisible();
+  await list.getByRole('button',{name:/남원읍.*제주특별자치도/}).click();
+  await expect(page.locator('#dest-input')).toHaveValue('남원읍');
+});
+
 test('narrative conditions reach both dates and the result can be saved from the timeline',async({page},info)=>{
   const text='Seoul departure. A quiet trip to Busan, without seafood or a car.';
   const dates=['2099-11-01','2099-11-02'];

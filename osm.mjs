@@ -29,7 +29,7 @@ const filters={
   market:['amenity','marketplace'],observation_deck:['tourism','viewpoint'],performing_arts_theater:['amenity','theatre'],
   camp_site:['tourism','camp_site'],beach:['natural','beach'],zoo:['tourism','zoo'],
   library:['amenity','library'],restaurant:['amenity','restaurant'],supermarket:['shop','supermarket;grocery'],
-  food_shop:['shop','supermarket;grocery;convenience;greengrocer'],
+  food_shop:['shop','supermarket;grocery;greengrocer'],convenience_store:['shop','convenience'],
   lodging:['tourism','hotel;hostel;guest_house;apartment;resort;chalet;motel'],
   trailhead:['highway','trailhead'],drinking_water:['amenity','drinking_water'],
   hotel:['tourism','hotel'],hostel:['tourism','hostel'],guesthouse:['tourism','guest_house'],
@@ -99,7 +99,7 @@ function hours(value){
 function website(v){
  try{const u=new URL(v);return u.protocol==='https:'&&!u.username&&!u.password?u.href:'';}catch{return '';}
 }
-function place(row,lang,zone){
+export function osmPlace(row,lang,zone){
  if(!['node','way','relation'].includes(row?.type)||!Number.isSafeInteger(row.id)||row.id<1)return null;
  const tags=row.tags??{};
  const name=string(tags['name:'+lang]??tags.name??tags['name:en']) ||
@@ -111,16 +111,24 @@ function place(row,lang,zone){
  const types=Object.entries(filters).filter(([type,pair])=>{
    const [key,value]=pair;
    if (key==='cuisine' && !servesFood) return false;
-   if (type==='attraction' && (servesFood || tags.highway)) return false;
+   if (['attraction','tourist_attraction'].includes(type) && (servesFood || tags.highway ||
+       ['playground','sports_centre','pitch'].includes(tags.leisure) || /어린이공원|체육공원|소공원/u.test(name))) return false;
    if (type==='drinking_water' && tags.drinking_water==='no') return false;
    return value===null ? Boolean(tags[key]) : String(tags[key]??'').split(';').some(tag=>value.split(';').includes(tag.trim()));
  }).map(([type])=>type);
+ if (['events_venue','banquet_hall'].includes(tags.amenity) || tags.events_venue==='wedding' ||
+     /예식장|웨딩홀|결혼식장/u.test(name)) types.push('wedding_venue');
+ if (['sports_centre','pitch','stadium'].includes(tags.leisure)) types.push('sports_facility');
+ if (tags.leisure==='playground') types.push('playground');
  const wikimediaPage=typeof tags.wikimedia_commons==='string'&&tags.wikimedia_commons.trim()?tags.wikimedia_commons.trim():undefined;
  const imageUrl=website(tags.image)||undefined;
  return {
    id:'osm_'+row.type+'_'+row.id+'_'+zone,name,latitude,longitude,sourceKind:'osm',source:'https://www.openstreetmap.org/'+row.type+'/'+row.id,
    address:[tags['addr:housenumber'],tags['addr:street'],tags['addr:city'],tags['addr:postcode']].filter(x=>typeof x==='string').join(' ').slice(0,500),
    types,localities:[],regular:hours(tags.opening_hours),openingHoursText:string(tags.opening_hours),
+   nameKo:string(tags['name:ko']),originalName:string(tags.name)||name,countryCode:string(tags['addr:country']),
+   region:string(tags['addr:province']??tags['addr:state']),subcategory:string(tags.cuisine??tags.tourism??tags.amenity??tags.shop),
+   openingStatus:hours(tags.opening_hours)?.length?'published':'unknown',priceStatus:'unknown',
    description:string(tags['description:'+lang]??tags.description),parking:tags.parking==='yes' || tags.parking==='no'?tags.parking:undefined,
    ...(servesFood?{foodVenue:true,cuisine:string(tags.cuisine),menu:website(tags['website:menu']??tags['menu:url'])}:{}),
    phone:string(tags['contact:phone']??tags.phone),website:website(tags['contact:website']??tags.website),attributions:[],
@@ -131,6 +139,7 @@ function place(row,lang,zone){
    ...(imageUrl?{imageUrl}:{}),
  };
 }
+const place=osmPlace;
 function condition(query,type){
  const key=query.trim().toLowerCase();
  let mapped=type??aliases[key]??key.replaceAll(' ','_');
@@ -313,9 +322,10 @@ export function makeOsmProvider(fetcher=fetch,clock=Date.now,persistent){
      }
      return [];
    },
-   async backpackingSearch(center,lang){
+   async backpackingSearch(center,lang,options){
      const point=center.latitude+','+center.longitude;
-     const area='nwr(around:12000,'+point+')["tourism"="camp_site"]["name"];out center 30;'+
+     const radius=Number.isFinite(options?.radiusKm)?Math.round(Math.max(1,Math.min(60,options.radiusKm))*1000):12000;
+     const area='nwr(around:'+radius+','+point+')["tourism"="camp_site"]["name"];out center 30;'+
        'nwr(around:14000,'+point+')["amenity"~"^(restaurant|cafe|fast_food)$"]["name"];out center 100;';
      return request(area,lang,region(center));
    },

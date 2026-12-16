@@ -70,7 +70,7 @@ function itinerary(body) {
         (stop.endTime != null && stop.endTime!=='' && (!planTime(stop.endTime) || stop.endTime <= stop.time)) ||
         (stop.mode != null && !travelModes.includes(stop.mode)) ||
         (stop.activityKind != null && !tripActivityKinds.includes(stop.activityKind)) ||
-        (stop.sourceKind != null && !['osm','official'].includes(stop.sourceKind)) ||
+        (stop.sourceKind != null && !['osm','official','tourapi','kakao'].includes(stop.sourceKind)) ||
         (stop.protection != null && !['open','fixed','reserved','visited'].includes(stop.protection)) ||
         typeof stop.notes !== 'string' || stop.notes.length > 2000) throw fault(400, 'invalid');
     const cost=parseCost(stop.cost);
@@ -96,10 +96,12 @@ function itinerary(body) {
   }
   let location;
   if (body.location != null) {
-    const {id,name,region,latitude,longitude,timezone} = body.location;
+    const {id,name,region,latitude,longitude,timezone,adminCode,countryCode} = body.location;
     if (!Number.isSafeInteger(id) || !string(name,120) || typeof region !== 'string' || region.length > 180 ||
         !coordinate(latitude,90) || !coordinate(longitude,180) || !validZone(timezone)) throw fault(400,'invalid');
-    location = {id,name,region,latitude,longitude,timezone};
+    location = {id,name,region,latitude,longitude,timezone,
+      ...(/^(?:\d{2}|\d{5}|\d{10})$/.test(adminCode ?? '')?{adminCode}:{}),
+      ...(/^[A-Z]{2}$/.test(countryCode ?? '')?{countryCode}:{})};
   }
   let tripDetails;
   if (body.tripDetails != null) {
@@ -186,7 +188,7 @@ async function readBody(req) {
   throw fault(400, 'invalid');
 }
 
-export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
+export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,baseUrl,embedKey,youtube,readAsset,admin,kick,stableSecret,backpackingProvider=maps, candidatePhotos=makeCandidatePhotos()}) {
   const suggest=suggestionsWith(weather,ai,backpackingProvider,makeOfficialCamping(),maps,makeCampingDirectory());
   const plan=makePlanner(maps,ai,backpackingProvider);
   const swap=makeSwapReview(maps,weather,Date.now,stableSecret);
@@ -202,6 +204,12 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://unpkg.com; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; frame-src https://www.google.com https://www.openstreetmap.org https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' data: https://*.googleusercontent.com https://*.gstatic.com https://upload.wikimedia.org https://thumb.wikimedia.org https://i.ytimg.com https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com");
     try {
       const {pathname,searchParams} = new URL(req.url, 'http://localhost');
+      if(req.method==='GET' && /^\/place-catalog\/(?:manifest|admin-(?:source|provinces|names-\d{1,2}|\d{2}|\d{5}|\d{10})|names-\d{1,2}|\d{3}-\d{3}-(?:food|sights|stay|shops|areas)(?:-[0-3]){0,4})\.json$/.test(pathname)) {
+        const data=await readAsset(pathname.slice(1)).catch(()=>null);
+        if(!data)throw fault(404,'unavailable');
+        res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'public, max-age=3600'});
+        return res.end(data);
+      }
       if (req.method==='GET' && regionalPhotoAssets.has(pathname)) {
         const data=await readAsset(pathname.slice(1));
         res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=3600'});
@@ -351,7 +359,8 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
       }
       if (req.method === 'POST' && pathname === '/api/draft') {
         const body=await readBody(req);
-        const {location,first,last,preferences,globalPreferences='',limit,mode,lang,exclude}=body;
+        const {location:submittedLocation,first,last,preferences,globalPreferences='',limit,mode,lang,exclude}=body;
+        let location=submittedLocation;
         if (!body.date || !date(body.date) || !planTime(first) || !planTime(last) || first>=last ||
             !string(location?.name,120) || !coordinate(location.latitude,90) || !coordinate(location.longitude,180) ||
             !validZone(location.timezone) || !travelModes.includes(mode) || !['ko','en'].includes(lang) ||
@@ -369,8 +378,12 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         const dayOrigin=body.dayOrigin;
         if (dayOrigin!==undefined && (!placeId(dayOrigin?.placeId) || dayOrigin.time!==first)) throw fault(400,'draftInput');
         const recentPlaces=body.recentPlaces ?? [];
+        const previousPlaces=body.previousPlaces ?? [];
         if (!Array.isArray(recentPlaces) || recentPlaces.length>60 || recentPlaces.some(place=>!placeId(place?.id) || !string(place.name,200) ||
           (place.latitude!==undefined && !coordinate(place.latitude,90)) ||
+          (place.longitude!==undefined && !coordinate(place.longitude,180)))) throw fault(400,'draftInput');
+        if(!Array.isArray(previousPlaces) || previousPlaces.length>200 || previousPlaces.some(place=>!placeId(place?.id) ||
+          !string(place.name,200) || (place.latitude!==undefined && !coordinate(place.latitude,90)) ||
           (place.longitude!==undefined && !coordinate(place.longitude,180)))) throw fault(400,'draftInput');
         const design=body.design===undefined?undefined:parseJourneyDesign(body.design);
         if (design===null) throw fault(400,'draftInput');
@@ -381,6 +394,7 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
             (journey.returnTime!==undefined && !planTime(journey.returnTime)) ||
             (journey.travelMode!==undefined && !['DRIVE','TRANSIT'].includes(journey.travelMode)) ||
             (journey.exclude!==undefined && !string(journey.exclude,1200)) ||
+            (journey.mustVisit!==undefined && !string(journey.mustVisit,1200)) ||
             (journey.maxTravelHours!==undefined && !(Number.isFinite(journey.maxTravelHours) && journey.maxTravelHours>0 && journey.maxTravelHours<=24)))) throw fault(400,'draftInput');
         const occupied=body.occupied ?? [];
         if (!Array.isArray(occupied) || occupied.length>200 || occupied.some(stop=>!planTime(stop?.time) ||
@@ -392,6 +406,8 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
             (profile.preferences.trim() && profile.preferences!==preferences))) {
           throw fault(400,'dayInvalid');
         }
+        const confirmed=await admin?.confirm(location,lang);
+        if(confirmed?.adminCode)location=confirmed;
         const controller=new AbortController();
         res.once('close',()=>controller.abort());
         const edgeTravel=[];
@@ -407,8 +423,10 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
             if(returns)edgeTravel.push({kind:'return',time:returns,route:await routePoints(location,origin)});
           }
         }
-        const result=await plan({location:{name:location.name,latitude:location.latitude,longitude:location.longitude,timezone:location.timezone},
-          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces,dayOrigin,edgeTravel},controller.signal,timing);
+        if(departs && !edgeTravel.some(edge=>edge.kind==='departure'))edgeTravel.push({kind:'departure',time:departs});
+        if(returns && !edgeTravel.some(edge=>edge.kind==='return'))edgeTravel.push({kind:'return',time:returns});
+        const result=await plan({location:{...location,allowNearby:['autocamp','backpacking'].includes(journey?.kind)},
+          date:body.date,first,last,preferences,globalPreferences,limit,mode,lang,exclude,profile,foodTypes,styles,occupied,journey,design,recentPlaces,previousPlaces,dayOrigin,edgeTravel},controller.signal,timing);
         if (!res.destroyed) return send(200,result);
         return;
       }
@@ -479,12 +497,26 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
         if (!key) throw fault(503,'embedSetup');
         return send(200,{key});
       }
+      if (req.method === 'GET' && pathname === '/api/maps/sources') {
+        return send(200,maps.koreanProviders ?? {tourapi:false,kakao:false});
+      }
       if (req.method === 'POST' && pathname === '/api/maps/search') {
         const {query,destination,lang,center} = await readBody(req);
         if (!string(query,140) || !string(destination,240) || !['ko','en'].includes(lang) ||
             (center != null && (!coordinate(center.latitude,90) || !coordinate(center.longitude,180)))) throw fault(400,'invalid');
-        return send(200,await maps.search(query.trim(),destination.trim(),lang,
-          center ? {latitude:center.latitude,longitude:center.longitude} : undefined));
+        let destinationCenter=center?{name:string(center.name,120)?center.name:destination.trim(),
+            ...(Number.isSafeInteger(center.id)?{id:center.id}:{}),region:typeof center.region==='string'?center.region.slice(0,180):'',
+            latitude:center.latitude,longitude:center.longitude,
+            ...(/^(?:\d{2}|\d{5}|\d{10})$/.test(center.adminCode ?? '')?{adminCode:center.adminCode}:{}),
+            ...(/^[A-Z]{2}$/.test(center.countryCode ?? '')?{countryCode:center.countryCode}:{}),
+            ...(/^\d{2}$/.test(center.regionCode ?? '')?{regionCode:center.regionCode}:{}),
+            ...(/^\d{3}$/.test(center.districtCode ?? '')?{districtCode:center.districtCode}:{})} : undefined;
+        if(!destinationCenter && admin) {
+          const matches=await admin.search(destination.trim(),lang);
+          if(matches.length===1)destinationCenter=matches[0];
+          if(matches.length>1)throw fault(422,'fixedDestinationUnavailable');
+        }
+        return send(200,await maps.search(query.trim(),destination.trim(),lang,destinationCenter));
       }
       if (req.method === 'GET' && pathname === '/api/maps/photos') {
         const id=searchParams.get('id'),lang=searchParams.get('lang');
@@ -526,8 +558,10 @@ export function buildRouter({store,weather,maps,ai,aiUsage,rate,privateAccess,ba
       if (req.method === 'GET' && pathname === '/api/destinations') {
         const name = searchParams.get('q')?.trim();
         const language = searchParams.get('lang');
-        if (!string(name,120) || name.length < 2 || !['ko','en'].includes(language)) throw fault(400,'invalid');
-        return send(200, await weather.search(name,language));
+        const country=searchParams.get('country') ?? undefined;
+        if (!string(name,120) || name.length < 2 || !['ko','en'].includes(language) ||
+          (country!==undefined && !/^[A-Z]{2}$/.test(country))) throw fault(400,'invalid');
+        return send(200, await weather.search(name,language,country));
       }
       if (req.method === 'GET' && pathname === '/api/forecast') {
         const number = name => {

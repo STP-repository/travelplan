@@ -2,12 +2,16 @@ import { fault } from './faults.mjs';
 import { officialPlace,officialPlanningMatches,officialPlanningNames } from './official-travel.mjs';
 import { activities, choicesForSlot, dayStyles, meals, nutrition, scheduledChoices, slotNames } from './public/day-preferences.js';
 import { matchesExcludedCuisine,recommendationPurpose } from './recommendation-purpose.mjs';
+import { mergePlaceCandidates,placeFitsActivity,samePlace } from './korean-places.mjs';
 
 const foodTypes=new Set(['restaurant','meal_takeaway','fast_food_restaurant','cafe','food_court',...Object.keys(nutrition)]);
 const activityTypes=new Set(['attraction','tourist_attraction','national_park','amusement_park','zoo',...Object.keys(activities).filter(type=>type!=='cafe')]);
 const phases=['outbound','stay','return'];
 const phaseTasks=['departure','travel','lodging_checkin','lodging_checkout','camp_checkin','camp_setup','camp_checkout','camp_cooking','shopping','sightseeing','experience','meal','rest','sleep','return'];
 const localActivities=['camp_cooking','rest','sleep'];
+const plannedMinutes={breakfast:40,lunch:60,dinner:65,cafe:40,park:45,beach:60,museum:90,
+  cultural_center:80,historical_place:75,tourist_attraction:70,market:60,shopping_mall:90,
+  supermarket:30,food_shop:30,amusement_park:150};
 
 export async function designJourney(request,input,signal) {
   const korean=input.lang==='ko';
@@ -18,10 +22,19 @@ export async function designJourney(request,input,signal) {
     stay:{focus:korean?'현지 방문과 휴식':'Local visits and rest',tasks:['sightseeing','rest']},
     return:{focus:korean?'정리와 귀가':'Checkout and return',tasks:[camping?'camp_checkout':'travel','return']},
   };
-  if (input.dateProfiles?.length) program.days=input.dateProfiles.map(({date})=>{
-    const phase=date===input.start?'outbound':date===input.end?'return':'stay';
-    return {date,...program[phase],blocks:[]};
+  if (!camping && input.start!==input.end) {
+    program.outbound.tasks.push('meal','lodging_checkin');
+    program.stay.tasks.push('meal','sleep');
+    program.return.tasks.unshift('lodging_checkout','meal');
+  }
+  program.days=(input.dateProfiles?.length?input.dateProfiles:Array.from({
+    length:Math.min(366,1+(Date.parse(input.end)-Date.parse(input.start))/86400000),
+  },(_,index)=>({date:new Date(Date.parse(input.start)+86400000*index).toISOString().slice(0,10)}))).map(({date})=>{
+    const role=input.start===input.end?'day_trip':date===input.start?'outbound':date===input.end?'return':'stay';
+    return {date,role,...program[role==='day_trip'?'outbound':role],
+      ...(role==='day_trip'?{tasks:['departure','travel','sightseeing','meal','rest','return']}:{}),blocks:[]};
   });
+  if (!camping) return program;
   if (input.preferences==='' && input.dateProfiles?.every(day=>!day.preferences?.trim())) return program;
   const phase={type:'object',additionalProperties:false,required:['focus','tasks'],properties:{
     focus:{type:'string'},tasks:{type:'array',maxItems:7,items:{type:'string',enum:phaseTasks}},
@@ -64,7 +77,8 @@ export function parseJourneyDesign(plan) {
           day.blocks.some(block=>!block || !localActivities.includes(block.kind) || !day.tasks.includes(block.kind) ||
             !planTime(block.start) || !Number.isInteger(block.minutes) || block.minutes<15 || block.minutes>480)) return null;
       dates.add(day.date);
-      result.days.push({date:day.date,focus:day.focus.trim(),tasks:[...new Set(day.tasks)],
+      result.days.push({date:day.date,...(['day_trip',...phases].includes(day.role)?{role:day.role}:{}),
+        focus:day.focus.trim(),tasks:[...new Set(day.tasks)],
         blocks:day.blocks.map(({kind,start,minutes})=>({kind,start,minutes}))});
     }
   }
@@ -163,7 +177,10 @@ export function makePlanner(maps,request,openMaps=maps) {
           Number.isFinite(route.distanceMeters)?(route.distanceMeters/1000).toFixed(1)+' km':'',
           duration+(lang==='ko'?'분':' min')].filter(Boolean).join(' · ')}];
     });
-    const occupied=[...(input.occupied ?? []),...edgeActivities.map(stop=>stop.activityKind==='departure'
+    const booked=[...(input.occupied ?? [])];
+    const unknownEdges=(input.edgeTravel ?? []).filter(edge=>!edgeActivities.some(row=>row.activityKind===edge.kind));
+    const occupied=[...booked,...unknownEdges.map(({kind,time})=>kind==='departure'?{time:'00:00',endTime:time}:{time,endTime:'24:00'}),
+      ...edgeActivities.map(stop=>stop.activityKind==='departure'
       ? {...stop,time:'00:00'}:{...stop,endTime:'24:00'})].sort((a,b)=>a.time.localeCompare(b.time));
     const available=[];
     let cursor=first;
@@ -173,8 +190,8 @@ export function makePlanner(maps,request,openMaps=maps) {
       cursor=stop.endTime;
     }
     if (cursor<last) available.push({first:cursor,last});
-    if (!available.length) return {visits:[],warnings:[{key:'draftNoGap'}],...(edgeActivities.length?{activities:edgeActivities}:{})};
-    let rules=rulesForProfile(profile);
+    if (!available.length && !input.journey) return {visits:[],warnings:[{key:'draftNoGap'}],...(edgeActivities.length?{activities:edgeActivities}:{})};
+    let rules=rulesForProfile(profile ?? (input.journey?{slots:{}}:null));
     const purposeInfo=recommendationPurpose({styles:input.styles,preferences,selectedFoods:input.foodTypes});
     const mealTypes=purposeInfo.foodTypes;
     const journey=input.journey;
@@ -197,9 +214,11 @@ export function makePlanner(maps,request,openMaps=maps) {
     if (primaryPurpose==='backpacking') activityNeeds.push('hiking_area');
     if (purposes.includes('sightseeing') && !activityNeeds.length) activityNeeds.push('tourist_attraction');
     if (purposes.includes('rest')) activityNeeds.push('park');
-    if (journey?.kind==='general' && primaryPurpose==='automatic' && !activityNeeds.length) {
-      activityNeeds.push('tourist_attraction');
-      if (travelPhase==='stay' || travelPhase==='day_trip') activityNeeds.push('park');
+    if (journey?.kind==='general' && !['rest','autocamp','backpacking'].includes(primaryPurpose)) {
+      if (!activityNeeds.length)activityNeeds.push(primaryPurpose==='food'?'market':'tourist_attraction');
+      if (['stay','day_trip'].includes(travelPhase) || (travelPhase==='outbound' && !journey.departureTime)) {
+        activityNeeds.push(activityNeeds.includes('tourist_attraction')?'historical_place':'tourist_attraction');
+      }
     }
     if (wantsProvisions || (!autoCamp && phasePlan?.tasks.includes('shopping'))) activityNeeds.unshift('food_shop');
     if (wantsOuting && !activityNeeds.includes('tourist_attraction')) activityNeeds.push('tourist_attraction');
@@ -207,7 +226,11 @@ export function makePlanner(maps,request,openMaps=maps) {
     if (rules && activityNeeds.length) {
       for (const slot of ['morning','afternoon','evening']) {
         if (!activityNeeds.length) break;
-        if (rules[slot].kind==='auto') rules[slot]={...rules[slot],kind:'select',choices:[activityNeeds.shift()],planned:true};
+        const desired=activityNeeds[0];
+        if (rules[slot].kind==='auto' && choicesForSlot(slot)[desired]) {
+          activityNeeds.shift();
+          rules[slot]={...rules[slot],kind:'select',choices:[desired],planned:true};
+        }
       }
     }
     const blocks=[...(datedPlan?.blocks ?? [])];
@@ -220,12 +243,12 @@ export function makePlanner(maps,request,openMaps=maps) {
     const weekday=new Date(date).getUTCDay();
     const usedNames=new Set(exclude.map(id=>officialPlace(id,lang)?.name).filter(Boolean));
     const verifiedNames=officialPlanningNames(location,lang).filter(name=>!usedNames.has(name));
-    if (rules && Object.values(rules).every(rule=>['skip','free','transit'].includes(rule.kind))) {
+    if (!journey && rules && Object.values(rules).every(rule=>['skip','free','transit'].includes(rule.kind))) {
       return {visits:[],warnings:[]};
     }
     const explicit=scheduledChoices(rules,limit);
     const programJourney=Boolean(journey && rules &&
-      (input.design?.source==='program' || !preferences.trim() ||
+      (journey.kind==='general' || input.design?.source==='program' || !preferences.trim() ||
         (autoCamp && preferences.startsWith('Camping base:') && !globalPreferences.trim())));
     const programRows=programJourney?[]:explicit && !preferences.trim() && !input.styles?.length && !mealTypes.length && !phasePlan &&
       explicit.every(([,rule])=>available.some(window=>rule.first>=window.first && rule.last<=window.last)) ? explicit.map(([slot,rule])=>({
@@ -293,6 +316,7 @@ export function makePlanner(maps,request,openMaps=maps) {
       proposed={visits:[]};
     }
     const warnings=[];
+    if (!available.length)warnings.push({key:'draftNoGap'});
     if (aiUnavailable) {
       rules ??=rulesForProfile({slots:{}});
       const fallback=primaryPurpose==='food'?{morning:'market',afternoon:'park'}:
@@ -357,7 +381,11 @@ export function makePlanner(maps,request,openMaps=maps) {
     // Recover a planned activity omitted by the model without inventing a venue.
     const clock=formatPlanTime;
     const slotEntries=Object.entries(rules ?? {});
-    if (programJourney) slotEntries.sort(([left],[right])=>Number(meals.includes(left))-Number(meals.includes(right)));
+    if (programJourney) {
+      const order=['morning','lunch','afternoon','dinner','breakfast','evening'];
+      slotEntries.sort(([left,a],[right,b])=>Number(Boolean(b.fixed || (b.kind==='select' && !b.planned)))-
+        Number(Boolean(a.fixed || (a.kind==='select' && !a.planned))) || order.indexOf(left)-order.indexOf(right));
+    }
     for (const [slot,rule] of slotEntries) {
       const programSlot=programJourney && (rule.kind==='select' || (rule.kind==='auto' && meals.includes(slot)));
       if (draftedSlots.has(slot) || !(programSlot || rule.planned || (['backpacking','autocamp'].includes(primaryPurpose) && rule.kind==='select' && rule.choices.includes('supermarket')))) continue;
@@ -369,7 +397,9 @@ export function makePlanner(maps,request,openMaps=maps) {
       const preferred=minute(({breakfast:'08:00',morning:'10:00',lunch:'12:00',afternoon:'14:00',dinner:'18:00',evening:'19:30'})[slot]);
       const defaultCutoff=({breakfast:'10:30',morning:'12:00',lunch:'15:00',afternoon:'18:00',dinner:'21:00',evening:'23:00'})[slot];
       const primaryChoice=rule.choices[0] ?? (mealTypes.length?mealTypes[weekday%mealTypes.length]:'restaurant');
-      const duration=['supermarket','food_shop'].includes(primaryChoice)?30:45;
+      const defaultDuration=plannedMinutes[slot] ?? plannedMinutes[primaryChoice] ?? 70;
+      const duration=rule.first && rule.last?(rule.fixed?minute(rule.last)-minute(rule.first):
+        Math.min(defaultDuration,minute(rule.last)-minute(rule.first))):defaultDuration;
       const window=available.flatMap(span=>{
         const firstMinute=Math.max(minute(span.first),rule.first?minute(rule.first):preferred);
         const limitMinute=Math.min(minute(span.last),rule.last?minute(rule.last):minute(defaultCutoff));
@@ -385,9 +415,22 @@ export function makePlanner(maps,request,openMaps=maps) {
         slots.sort((a,b)=>a.time.localeCompare(b.time));
       }
     }
+    const mustVisit=(journey?.mustVisit ?? '').split(/[,;\n]/u).map(value=>value.trim()).filter(Boolean);
+    const dayIndex=journey?(Date.parse(date)-Date.parse(journey.start))/86400000:0;
+    const totalDays=journey?1+(Date.parse(journey.end)-Date.parse(journey.start))/86400000:1;
+    const requiredToday=mustVisit.filter((_,index)=>index%totalDays===dayIndex);
+    const flexible=slots.filter(slot=>slot.slot && !meals.includes(slot.slot) && !slot.protection && rules?.[slot.slot]?.planned);
+    for(const [index,name] of requiredToday.entries()) {
+      const slot=flexible[index];
+      if(slot)Object.assign(slot,{query:name,type:undefined,requiredName:name});
+      else warnings.push({key:'draftNoPlace',requiredName:name});
+    }
     signal?.throwIfAborted();
     const searchesStarted=performance.now();
-    const official=slots.map(slot=>officialPlanningMatches(location,lang,slot.query,slot.type));
+    const fits=(place,slot)=>!slot.slot && !slot.type || placeFitsActivity(place,slot.type,meals.includes(slot.slot));
+    const regional=rows=>maps.filterRegion?maps.filterRegion(location,rows):rows;
+    const official=await Promise.all(slots.map(slot=>regional(officialPlanningMatches(location,lang,slot.query,slot.type)
+      .filter(place=>fits(place,slot)))));
     const matches=[];
     for (let offset=0;offset<slots.length;offset+=3) {
       signal?.throwIfAborted();
@@ -405,7 +448,8 @@ export function makePlanner(maps,request,openMaps=maps) {
     const eligible=place=>!excluded.has(place.id) && !excludedByCondition(place);
     const gaps=slots.flatMap((slot,index)=>{
       const result=matches[index];
-      if (official[index].some(eligible) || result.reason?.code==='mapsBusy' || result.value?.some?.(eligible)) return [];
+      if (official[index].some(eligible) || result.reason?.code==='mapsBusy' ||
+          result.value?.some?.(place=>eligible(place) && fits(place,slot))) return [];
       return [{index,query:slot.query,type:slot.type ?? '',failure:result.status==='rejected'?'provider_error':'no_new_places'}];
     });
     if (gaps.length && !signal?.aborted && (programRows || aiUnavailable)) {
@@ -451,6 +495,7 @@ export function makePlanner(maps,request,openMaps=maps) {
     const accepted=[];
     const unverified=[];
     const used=new Set([...exclude,...occupied.map(stop=>stop.placeId).filter(Boolean)]);
+    const usedLocations=[...occupied,...(input.previousPlaces ?? [])];
     const usedMealTypes=new Set();
     const hasPoint=place=>Number.isFinite(place?.latitude) && Number.isFinite(place?.longitude);
     const canRoute=(a,b)=>Boolean(a?.id && b?.id) || Boolean(openMaps.routePoints && hasPoint(a) && hasPoint(b));
@@ -460,7 +505,11 @@ export function makePlanner(maps,request,openMaps=maps) {
     for (const [index,slot] of slots.entries()) {
       signal?.throwIfAborted();
       const result=matches[index];
-      const issue=key=>warnings.push({key,time:slot.time});
+      const issue=key=>warnings.push({key,time:slot.time,...(slot.slot?{slot:slot.slot}:{})});
+      if(unknownEdges.some(edge=>edge.kind==='departure')){
+        issue('draftNoTransfer');
+        continue;
+      }
       const matchesFromProvider=result.status==='fulfilled' && Array.isArray(result.value)?result.value:[];
       const documented=matchesFromProvider.length || official[index].length || !slot.type
         ? official[index] : officialPlanningMatches(location,lang,'',slot.type);
@@ -468,8 +517,10 @@ export function makePlanner(maps,request,openMaps=maps) {
         issue(result.reason?.code==='mapsBusy'?'mapsBusy':'draftPlaceError');
         continue;
       }
-      const candidates=[...documented,...matchesFromProvider].filter(place=>{
+      const candidates=(await regional(mergePlaceCandidates(documented,matchesFromProvider))).filter(place=>{
         const types=place.types ?? [];
+        if (!fits(place,slot)) return false;
+        if (slot.requiredName && !normalize(place.name).includes(normalize(slot.requiredName)))return false;
         if (meals.includes(slot.slot) && slot.type==='restaurant' && !snackFood.test(preferences) &&
             (snackFood.test(place.name) || (!types.includes('restaurant') && types.some(type=>['fast_food_restaurant','cafe','meal_takeaway'].includes(type))))) return false;
         // market/night_market slots accept either tag since OSM often returns 'market' for both.
@@ -479,9 +530,12 @@ export function makePlanner(maps,request,openMaps=maps) {
           slot.type?types.includes(slot.type):!slot.slot || types.some(type=>activityTypes.has(type));
         const inRange=!hasPoint(place) || Math.hypot(place.latitude-location.latitude,
           (place.longitude-location.longitude)*Math.cos(location.latitude*Math.PI/180))<=0.24;
-        return inRange && !used.has(place.id) && expected && !excludedByCondition(place) &&
+        return inRange && !used.has(place.id) && !usedLocations.some(row=>samePlace(row,place)) && expected && !excludedByCondition(place) &&
           (place.nearby || place.localities?.some(name=>normalize(name)===town));
       });
+      if(maps.planningDetails)await Promise.all(candidates.slice(0,2).map(async (place,index)=>{
+        candidates[index]=await maps.planningDetails(place).catch(()=>place);
+      }));
       const verified=candidates.map(place=>({place,hours:openingStatus(place,date,minute(slot.time),minute(slot.endTime),today)}))
         .filter(candidate=>candidate.hours);
       const forecastDay=(Date.parse(date)-Date.parse(today))/86400000;
@@ -549,6 +603,7 @@ export function makePlanner(maps,request,openMaps=maps) {
         }
       }
       used.add(selected.place.id);
+      usedLocations.push(selected.place);
       if (meals.includes(slot.slot) && cuisine(selected.place)) usedMealTypes.add(cuisine(selected.place));
       if ((earlier && previous?.endTime===earlier.endTime && !canRoute(previous.place,selected.place)) ||
           (later && !canRoute(selected.place,nextPlace))) {
@@ -557,7 +612,8 @@ export function makePlanner(maps,request,openMaps=maps) {
       const {localities,regular,current,types,nearby,...place}=selected.place;
       const activityKind=meals.includes(slot.slot)?'meal':['market','supermarket','food_shop','shopping_mall'].includes(slot.type)?'shopping':
         ['park','spa','walk'].includes(slot.type)?'rest':slot.slot?'sightseeing':undefined;
-      accepted.push({date,time:slot.time,endTime:slot.endTime,place,hours:selected.hours,slot:slot.slot,protection:slot.protection,
+      accepted.push({date,time:slot.time,endTime:slot.endTime,place,...(journey?{placeTypes:types ?? []}:{}),
+        hours:selected.hours,slot:slot.slot,protection:slot.protection,
         ...(activityKind?{activityKind}:{}),
         ...(transfer ? {mode,transfer} : {})});
     }
@@ -569,6 +625,25 @@ export function makePlanner(maps,request,openMaps=maps) {
     }
     const activities=edgeActivities.filter(activity=>!(input.occupied ?? []).some(stop=>
       activity.time<stop.endTime && stop.time<activity.endTime));
+    for (const [slot,rule] of Object.entries(rules ?? {})) {
+      if(rule.kind!=='free' || !rule.first || !rule.last)continue;
+      if(available.some(span=>rule.first>=span.first && rule.last<=span.last)) {
+        activities.push({date,time:rule.first,endTime:rule.last,slot,protection:'fixed',
+          activityKind:'rest',name:lang==='ko'?'지정 휴식':'Reserved rest'});
+      } else warnings.push({key:'draftActivityConflict',slot,time:rule.first});
+    }
+    if(programJourney && journey.kind==='general' && !activities.some(row=>row.activityKind==='rest') &&
+      !Object.values(rules).some(rule=>rule.kind==='free') && last>='16:30' && first<='16:00') {
+      const restStart=minute('16:00');
+      for(let start=restStart;start<=minute('17:00');start+=15){
+        const time=clock(start),endTime=clock(start+30);
+        if(endTime<=last && available.some(span=>time>=span.first && endTime<=span.last) &&
+          !accepted.some(stop=>time<stop.endTime && stop.time<endTime)) {
+          activities.push({date,time,endTime,activityKind:'rest',name:lang==='ko'?'휴식':'Rest'});
+          break;
+        }
+      }
+    }
     const labels={camp_cooking:['캠핑장 요리 및 식사','Cook and eat at the campsite'],rest:['휴식','Rest'],sleep:['취침 준비','Prepare for sleep']};
     for (const block of blocks) {
       if ((block.kind==='camp_cooking' && !cooking) || (block.kind==='sleep' && !['autocamp','backpacking'].includes(primaryPurpose))) continue;
@@ -605,8 +680,12 @@ export function makePlanner(maps,request,openMaps=maps) {
           ...(walk?{walk:{seconds:walk.seconds,distanceMeters:walk.distanceMeters}}:{})};
       }
     }
+    const lodgingRequired=journey?.kind==='general' && journey.start!==journey.end;
+    const lodgingEvent=travelPhase==='outbound'?'lodging_checkin':travelPhase==='return'?'lodging_checkout':'lodging_return';
+    const selectedLodging=booked.find(stop=>stop.activityKind===lodgingEvent && stop.placeId) ??
+      (travelPhase==='stay'?input.dayOrigin:null);
     let lodging;
-    if (journey?.kind==='general' && date===journey.start && date!==journey.end) {
+    if (lodgingRequired && !selectedLodging && date===journey.start) {
       const kind=journey.accommodation ?? 'lodging';
       const search=openMaps.recommendationSearch ?? openMaps.planningSearch;
       const rows=['airbnb','camping'].includes(kind) ? [] :
@@ -615,6 +694,30 @@ export function makePlanner(maps,request,openMaps=maps) {
         ({id,name,address,latitude,longitude,source,sourceKind,website}));
       warnings.push({key:lodging.length?'draftLodgingPending':'draftLodgingMissing'});
     }
+    const lodgingState=lodgingRequired?{kind:lodgingEvent,status:selectedLodging?'selected':lodging?.length?'candidates':'pending',
+      ...(selectedLodging?{placeId:selectedLodging.placeId,name:selectedLodging.name}:{}),
+      reservationStatus:'unknown',hoursStatus:'unknown',priceStatus:'unknown'}:undefined;
+    if(lodgingState && travelPhase==='stay' && selectedLodging) {
+      lodgingState.routeStatus='unknown';
+      const from=accepted.at(-1);
+      if(from && routeSupported && maps.route && from.place.id!==selectedLodging.placeId) {
+        const route=await maps.route(from.place.id,selectedLodging.placeId,mode,lang).catch(()=>null);
+        const start=[from.endTime,...activities.map(row=>row.endTime)].sort().at(-1);
+        const duration=Number.isFinite(route?.seconds) && route.seconds>0?Math.ceil(route.seconds/60):0;
+        if(duration && minute(start)+duration<=minute(last) && available.some(span=>start>=span.first &&
+          minute(start)+duration<=minute(span.last))) {
+          activities.push({date,time:start,endTime:clock(minute(start)+duration),activityKind:'travel',
+            name:lang==='ko'?'숙소 복귀':'Return to lodging',location:selectedLodging.name,toPlaceId:selectedLodging.placeId,transfer:route});
+          lodgingState.routeStatus='verified';
+        }
+      }
+      if(lodgingState.routeStatus==='unknown')warnings.push({key:'draftNoTransfer'});
+    }
+    const unresolved=slots.filter(slot=>!accepted.some(visit=>visit.time===slot.time && visit.slot===slot.slot)).map(slot=>({
+      date,time:slot.time,endTime:slot.endTime,slot:slot.slot,activityKind:meals.includes(slot.slot)?'meal':'sightseeing',
+      protection:slot.protection,status:'pending',reason:warnings.find(row=>row.time===slot.time)?.key ?? 'draftNoPlace',
+    }));
+    unresolved.push(...unknownEdges.map(({kind,time})=>({date,time,activityKind:kind,status:'pending',reason:'draftNoTransfer'})));
     const allStops=[...(input.occupied ?? []),...accepted,...activities].sort((a,b)=>a.time.localeCompare(b.time));
     const hasWarning=(...keys)=>warnings.some(item=>keys.includes(item.key));
     const isOuting=accepted.some(visit=>['sightseeing','experience','rest'].includes(visit.activityKind));
@@ -622,15 +725,29 @@ export function makePlanner(maps,request,openMaps=maps) {
     const quality=journey?{
       'Q-01':allStops.length?'pass':'fail',
       'Q-02':travelPhase==='stay'?'not_applicable':activities.filter(activity=>['departure','return'].includes(activity.activityKind)).length===(travelPhase==='day_trip'?2:1)?'pass':'unverified',
-      'Q-03':!accepted.length || accepted.some(({place})=>!hasPoint(place))?'unverified':'pass',
+      'Q-03':!accepted.length || accepted.some(({place})=>!hasPoint(place) ||
+        (maps.filterRegion && place.regionCheck!=='boundary'))?'unverified':'pass',
       'Q-04':allStops.some((stop,index)=>index>0 && allStops[index-1].endTime>stop.time)?'fail':
         hasWarning('draftNoTransfer','draftExistingTransferUnknown')?'unverified':'pass',
       'Q-05':!accepted.length || accepted.some(visit=>visit.hours==='unknown')?'unverified':'pass',
-      'Q-06':preferences || purposeInfo.excludedFoodTypes?.length || excludedNames.length?'unverified':'not_applicable',
-      'Q-07':hasWarning('dayUnmetSlot','draftActivityConflict')?'fail':'unverified',
-      'Q-08':mealCount>3 || (['automatic','sightseeing'].includes(primaryPurpose) && travelPhase==='stay' && !isOuting)?'fail':'pass',
+      'Q-06':requiredToday.some(name=>!accepted.some(visit=>normalize(visit.place.name).includes(normalize(name))))?'fail':
+        preferences || purposeInfo.excludedFoodTypes?.length || excludedNames.length?'unverified':requiredToday.length?'pass':'not_applicable',
+      'Q-07':hasWarning('dayUnmetSlot','draftActivityConflict')?'fail':
+        unresolved.length || (lodgingState && lodgingState.status!=='selected')?'unverified':allStops.length?'pass':'fail',
+      'Q-08':mealCount>3 || (journey.kind==='general' && travelPhase==='stay' && !isOuting && mealCount)?'fail':
+        unresolved.length || !accepted.length?'unverified':'pass',
       'Q-09':'unverified',
     }:undefined;
-    return {visits:accepted,warnings,...(quality?{quality}:{}),...(trail?{trail}:{}),...(lodging?.length?{lodging}:{}),...(access?.length?{access}:{}),...(activities.length?{activities}:{}),...(unverified.length?{unverified}:{})};
+    const enrich=(row,index)=>({...row,activityId:[date,row.time,row.slot ?? row.activityKind ?? 'visit'].join('/'),
+      order:index+1,durationMinutes:minute(row.endTime)-minute(row.time),
+      status:row.place && unknownEdges.length?'conditional':row.hours==='unknown'?'unverified':'planned'});
+    const timeline=[...accepted,...activities].sort((a,b)=>a.time.localeCompare(b.time));
+    return {visits:accepted.map(row=>enrich(row,timeline.indexOf(row))),warnings,
+      ...(travelPhase?{dayRole:travelPhase,window:{first,last,available},
+        completion:unresolved.length || Object.values(quality).some(state=>['fail','unverified'].includes(state))?'partial':'planned'}:{}),
+      ...(quality?{quality}:{}),
+      ...(unresolved.length?{unresolved}:{}),...(lodgingState?{lodgingState}:{}),...(trail?{trail}:{}),
+      ...(lodging?.length?{lodging}:{}),...(access?.length?{access}:{}),
+      ...(activities.length?{activities:activities.map(row=>enrich(row,timeline.indexOf(row)))}:{}),...(unverified.length?{unverified}:{})};
   };
 }
